@@ -44,7 +44,7 @@ import { acceptanceRate, clientName, monthProjects, projectRemaining, revenueByM
       </div>
     </div>
 
-    <div class="grid grid-2 mt-3" style="grid-template-columns: 1.55fr 1fr">
+    <div class="grid grid-2 split mt-3">
       <div class="card">
         <div class="card-head"><h3>الإيراد آخر 6 شهور</h3><a class="more" routerLink="/reports">التقارير</a></div>
         <div class="card-pad">

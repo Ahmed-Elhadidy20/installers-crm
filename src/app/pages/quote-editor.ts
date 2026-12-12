@@ -29,7 +29,7 @@ import { quoteSubtotal, quoteTotal } from '../core/calc';
         </div>
       </div>
 
-      <div class="grid grid-2" style="grid-template-columns: 1.6fr 1fr;align-items:start">
+      <div class="grid grid-2 split" style="align-items:start">
         <div class="card">
           <div class="card-head"><h3>بنود العرض</h3>
             @if (auth.canWrite()) { <button class="btn btn-sm more" (click)="addItem()"><app-icon name="plus" /> بند</button> }

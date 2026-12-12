@@ -24,7 +24,7 @@ import { acceptanceRate, clientName, monthProjects, projectRemaining, revenueByM
       <div class="kpi blue"><div class="label">معدل قبول العروض</div><div class="value">{{ acc().rate }}%</div><div class="delta">{{ acc().accepted }} مقبول / {{ acc().rejected }} مرفوض</div></div>
     </div>
 
-    <div class="grid grid-2 mt-3" style="grid-template-columns:1.5fr 1fr;align-items:start">
+    <div class="grid grid-2 split mt-3" style="align-items:start">
       <div class="card">
         <div class="card-head"><h3>الإيراد آخر 6 شهور</h3></div>
         <div class="card-pad">
