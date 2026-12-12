@@ -14,8 +14,8 @@ import { Db } from '../core/db';
         <p class="sub">نظام إدارة شركات التركيبات — كاميرات، تيار خفيف، سنترالات</p>
 
         <div class="row" style="gap:8px;margin-bottom:16px">
-          <button class="btn btn-dark" style="flex:1" type="button" (click)="quick('admin')">دخول كمدير</button>
-          <button class="btn" style="flex:1" type="button" (click)="quick('demo')">عرض تجريبي</button>
+          <button class="btn btn-dark" style="flex:1" type="button" [disabled]="busy()" (click)="quick('admin')">دخول كمدير</button>
+          <button class="btn" style="flex:1" type="button" [disabled]="busy()" (click)="quick('demo')">عرض تجريبي</button>
         </div>
 
         <form (ngSubmit)="submit()" class="stack" autocomplete="off">
@@ -28,7 +28,7 @@ import { Db } from '../core/db';
             <input class="input" name="p" type="password" [(ngModel)]="password" autocomplete="off" placeholder="••••••" />
           </div>
           @if (error()) { <div class="alert alert-error">{{ error() }}</div> }
-          <button class="btn btn-primary" type="submit" style="width:100%;padding:12px">دخول</button>
+          <button class="btn btn-primary" type="submit" style="width:100%;padding:12px" [disabled]="busy()">{{ busy() ? 'بيدخل…' : 'دخول' }}</button>
         </form>
 
         <div class="demo-box">
@@ -46,17 +46,23 @@ export class LoginPage {
   username = '';
   password = '';
   readonly error = signal('');
+  readonly busy = signal(false);
 
-  submit() {
-    const err = this.auth.login(this.username, this.password);
+  async submit() {
+    if (this.busy()) return;
+    this.error.set(''); this.busy.set(true);
+    const err = await this.auth.login(this.username, this.password);
     this.error.set(err);
+    this.busy.set(false);
   }
 
-  quick(user: 'admin' | 'demo') {
+  async quick(user: 'admin' | 'demo') {
+    if (this.busy()) return;
     this.username = user;
     this.password = user === 'admin' ? 'Admin2026!' : 'Demo2026!';
-    this.error.set('');
-    const err = this.auth.login(this.username, this.password);
+    this.error.set(''); this.busy.set(true);
+    const err = await this.auth.login(this.username, this.password);
     this.error.set(err);
+    this.busy.set(false);
   }
 }

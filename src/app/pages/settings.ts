@@ -63,13 +63,11 @@ import { Company, AppUser } from '../core/models';
               <div class="field"><label>الاسم</label><input class="input" [(ngModel)]="newUser.name" /></div>
               <div class="field"><label>اسم المستخدم</label><input class="input" [(ngModel)]="newUser.username" dir="ltr" /></div>
             </div>
-            <div class="grid grid-2">
-              <div class="field"><label>كلمة المرور</label><input class="input" [(ngModel)]="newUser.password" /></div>
-              <div class="field"><label>الصلاحية</label>
-                <select class="select" [(ngModel)]="newUser.role"><option value="admin">مدير النظام</option><option value="viewer">عرض فقط</option></select>
-              </div>
+            <div class="field"><label>الصلاحية</label>
+              <select class="select" [(ngModel)]="newUser.role"><option value="admin">مدير النظام</option><option value="viewer">عرض فقط</option></select>
             </div>
-            <button class="btn btn-primary" (click)="addUser()">إضافة مستخدم</button>
+            <button class="btn btn-primary" (click)="addUser()">إضافة عضو للفريق</button>
+            <div class="hint">دخول الأعضاء بيتم بحساب Firebase على نفس اسم المستخدم — بيتعمل من كونسول Firebase (Authentication ← Add user) بنفس الإيميل: اسم المستخدم&#64;ehinstallers.app</div>
           </div>
         }
       </div>
@@ -106,7 +104,7 @@ export class SettingsPage {
     this.techName = ''; this.techPhone = '';
   }
   addUser() {
-    if (!this.newUser.username || !this.newUser.password) return;
+    if (!this.newUser.username) return;
     this.db.saveUser(this.newUser);
     this.newUser = { role: 'viewer' };
     this.msg.set('اتضاف المستخدم');

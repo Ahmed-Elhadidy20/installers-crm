@@ -1,210 +1,276 @@
-import { Injectable, computed, effect, signal } from '@angular/core';
-import { AppState, Client, Invoice, Payment, Project, Quote, Technician, Ticket, AppUser, Company } from './models';
+import { Injectable, effect, signal } from '@angular/core';
+import {
+  collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, setDoc, writeBatch
+} from 'firebase/firestore';
+import {
+  AppState, Client, Company, Invoice, Payment, Project, Quote, Technician, Ticket, AppUser
+} from './models';
 import { seedState } from './seed';
+import { firestore, STORE_ID, DEMO_UID } from './firebase';
 
-const KEY = 'installers-crm-v1';
+const COLS = ['clients', 'quotes', 'projects', 'invoices', 'payments', 'tickets', 'technicians'] as const;
+type Col = (typeof COLS)[number];
+
+export function emptyState(): AppState {
+  return {
+    clients: [], quotes: [], projects: [], invoices: [], payments: [], tickets: [], technicians: [],
+    users: [], company: { name: 'شركتي للتركيبات', phone: '', address: '', taxId: '', tagline: 'كاميرات مراقبة • تيار خفيف • سنترالات' },
+  };
+}
 
 @Injectable({ providedIn: 'root' })
 export class Db {
-  readonly state = signal<AppState>(this.load());
-  readonly readOnly = signal(false);
+  readonly state = signal<AppState>(emptyState());
+  readonly readOnly = signal(true);
+  readonly ready = signal(false);
+  readonly storeId = STORE_ID;
+  private started = false;
+  private uid = '';
 
-  constructor() {
-    effect(() => {
-      const s = this.state();
-      try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ }
+  private path(col: string) { return `stores/${this.storeId}/${col}`; }
+  private meta(docId: string) { return doc(firestore, `stores/${this.storeId}/meta/${docId}`); }
+
+  async start(uid: string) {
+    this.uid = uid;
+    if (this.started) return;
+    this.started = true;
+
+    const snapshots = await Promise.all(COLS.map(c => getDocs(collection(firestore, this.path(c)))));
+    const next: AppState = emptyState();
+    COLS.forEach((c, i) => {
+      (next as any)[c] = snapshots[i].docs.map(d => ({ id: d.id, ...d.data() }));
+    });
+
+    const [companySnap, staffSnap] = await Promise.all([getDoc(this.meta('company')), getDoc(this.meta('staff'))]);
+    if (companySnap.exists()) next.company = companySnap.data() as Company;
+    if (staffSnap.exists()) next.users = (staffSnap.data()?.['list'] || []) as AppUser[];
+
+    const empty = COLS.every(c => (next as any)[c].length === 0);
+    if (empty && this.readOnly() === false) {
+      await this.seedToFirestore();
+      return; // snapshots below will pick the seeded data up
+    }
+
+    this.state.set(next);
+    this.ready.set(true);
+    this.subscribe();
+  }
+
+  private subscribe() {
+    COLS.forEach(c => {
+      onSnapshot(collection(firestore, this.path(c)), snap => {
+        const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        this.state.update(s => ({ ...s, [c]: items }) as AppState);
+      });
+    });
+    onSnapshot(this.meta('company'), snap => {
+      if (snap.exists()) this.state.update(s => ({ ...s, company: snap.data() as Company }));
+    });
+    onSnapshot(this.meta('staff'), snap => {
+      if (snap.exists()) this.state.update(s => ({ ...s, users: (snap.data()?.['list'] || []) as AppUser[] }));
     });
   }
 
-  private load(): AppState {
-    try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as AppState;
-        if (parsed && parsed.clients && parsed.users) return parsed;
-      }
-    } catch { /* ignore */ }
-    return seedState();
+  private async seedToFirestore() {
+    const seed = seedState();
+    const batch = writeBatch(firestore);
+    COLS.forEach(c => {
+      (seed as any)[c].forEach((item: any) => batch.set(doc(firestore, `${this.path(c)}/${item.id}`), item));
+    });
+    batch.set(doc(firestore, `stores/${this.storeId}`), {
+      name: seed.company.name,
+      members: { [this.uid]: 'admin', [DEMO_UID]: 'viewer' },
+      createdAt: new Date().toISOString(),
+    }, { merge: true });
+    batch.set(this.meta('company'), seed.company);
+    batch.set(this.meta('staff'), {
+      list: seed.users.map(u => ({ id: u.id, username: u.username, name: u.name, role: u.role })),
+    });
+    await batch.commit();
+    const [snaps, companySnap, staffSnap] = await Promise.all([
+      Promise.all(COLS.map(c => getDocs(collection(firestore, this.path(c))))),
+      getDoc(this.meta('company')), getDoc(this.meta('staff')),
+    ]);
+    const next = emptyState();
+    COLS.forEach((c, i) => { (next as any)[c] = snaps[i].docs.map(d => ({ id: d.id, ...d.data() })); });
+    if (companySnap.exists()) next.company = companySnap.data() as Company;
+    if (staffSnap.exists()) next.users = (staffSnap.data()?.['list'] || []) as AppUser[];
+    this.state.set(next);
+    this.ready.set(true);
+    this.subscribe();
   }
 
+  // ---------- helpers ----------
   private id(prefix: string): string {
     return prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   }
   private nextSeq(list: { number: string }[], prefix: string): string {
     const year = new Date().getFullYear();
-    const nums = list
-      .map(x => Number((x.number || '').split('-').pop()))
-      .filter(n => !isNaN(n)) as number[];
-    const next = (nums.length ? Math.max(...nums) : 0) + 1;
-    return `${prefix}-${year}-${String(next).padStart(3, '0')}`;
+    const nums = list.map(x => Number((x.number || '').split('-').pop())).filter(n => !isNaN(n)) as number[];
+    return `${prefix}-${year}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;
+  }
+  private put(col: Col, item: any) {
+    setDoc(doc(firestore, `${this.path(col)}/${item.id}`), item).catch(e => console.error('save failed', col, e));
+    this.state.update(s => {
+      const arr = (s as any)[col] as any[];
+      const exists = arr.some(x => x.id === item.id);
+      return { ...s, [col]: exists ? arr.map(x => (x.id === item.id ? item : x)) : [item, ...arr] } as AppState;
+    });
+  }
+  private remove(col: Col, id: string) {
+    deleteDoc(doc(firestore, `${this.path(col)}/${id}`)).catch(e => console.error('delete failed', col, e));
+    this.state.update(s => ({ ...s, [col]: ((s as any)[col] as any[]).filter(x => x.id !== id) }) as AppState);
   }
 
   // ---------- clients ----------
   saveClient(c: Partial<Client> & { id?: string }): Client {
-    let saved: Client;
-    this.state.update(s => {
-      if (c.id) {
-        saved = { ...(s.clients.find(x => x.id === c.id) as Client), ...c } as Client;
-        return { ...s, clients: s.clients.map(x => (x.id === c.id ? saved : x)) };
-      }
-      saved = {
-        id: this.id('c'), name: c.name || '', phone: c.phone || '', address: c.address || '',
-        source: c.source || 'whatsapp', notes: c.notes || '', createdAt: new Date().toISOString().slice(0, 10),
-      };
-      return { ...s, clients: [saved, ...s.clients] };
-    });
-    return saved!;
+    const current = c.id ? this.state().clients.find(x => x.id === c.id) : undefined;
+    const saved: Client = current
+      ? { ...current, ...c } as Client
+      : {
+          id: this.id('c'), name: c.name || '', phone: c.phone || '', address: c.address || '',
+          source: c.source || 'whatsapp', notes: c.notes || '', createdAt: new Date().toISOString().slice(0, 10),
+        };
+    this.put('clients', saved);
+    return saved;
   }
-  deleteClient(id: string) {
-    this.state.update(s => ({ ...s, clients: s.clients.filter(c => c.id !== id) }));
-  }
+  deleteClient(id: string) { this.remove('clients', id); }
 
   // ---------- quotes ----------
   newQuote(clientId = ''): Quote {
-    const s = this.state();
     return {
-      id: this.id('q'), number: this.nextSeq(s.quotes, 'Q'), clientId,
+      id: this.id('q'), number: this.nextSeq(this.state().quotes, 'Q'), clientId,
       date: new Date().toISOString().slice(0, 10), validUntil: '', items: [],
       discount: 0, status: 'draft', notes: '', createdAt: new Date().toISOString().slice(0, 10),
     };
   }
-  saveQuote(q: Quote) {
-    this.state.update(s => {
-      const exists = s.quotes.some(x => x.id === q.id);
-      return { ...s, quotes: exists ? s.quotes.map(x => (x.id === q.id ? q : x)) : [q, ...s.quotes] };
-    });
-  }
+  saveQuote(q: Quote) { this.put('quotes', q); }
   setQuoteStatus(id: string, status: Quote['status']) {
-    this.state.update(s => ({ ...s, quotes: s.quotes.map(q => (q.id === id ? { ...q, status } : q)) }));
+    const q = this.state().quotes.find(x => x.id === id);
+    if (q) this.put('quotes', { ...q, status });
   }
-  deleteQuote(id: string) {
-    this.state.update(s => ({ ...s, quotes: s.quotes.filter(q => q.id !== id) }));
-  }
+  deleteQuote(id: string) { this.remove('quotes', id); }
 
   // ---------- projects ----------
   convertQuote(q: Quote, warrantyMonths = 12, technicianId = ''): Project {
-    const s = this.state();
+    const client = this.state().clients.find(c => c.id === q.clientId);
     const project: Project = {
-      id: this.id('p'), number: this.nextSeq(s.projects, 'P'), clientId: q.clientId, quoteId: q.id,
-      title: 'مشروع ' + (s.clients.find(c => c.id === q.clientId)?.name || q.number),
+      id: this.id('p'), number: this.nextSeq(this.state().projects, 'P'), clientId: q.clientId, quoteId: q.id,
+      title: 'مشروع ' + (client?.name || q.number),
       value: q.items.reduce((t, i) => t + i.qty * i.price, 0) - (q.discount || 0),
       status: 'new', installDate: '', technicianId, siteNotes: '', warrantyMonths,
       createdAt: new Date().toISOString().slice(0, 10),
     };
-    this.state.update(st => ({
-      ...st,
-      quotes: st.quotes.map(x => (x.id === q.id ? { ...x, status: 'accepted' as const } : x)),
-      projects: [project, ...st.projects],
-    }));
+    this.put('quotes', { ...q, status: 'accepted' });
+    this.put('projects', project);
     return project;
   }
-  saveProject(p: Project) {
-    this.state.update(s => ({ ...s, projects: s.projects.map(x => (x.id === p.id ? p : x)) }));
-  }
+  saveProject(p: Project) { this.put('projects', p); }
   addProject(p: Partial<Project> & { clientId: string; title: string; value: number }): Project {
-    const s = this.state();
     const project: Project = {
-      id: this.id('p'), number: this.nextSeq(s.projects, 'P'), clientId: p.clientId, quoteId: p.quoteId || '',
+      id: this.id('p'), number: this.nextSeq(this.state().projects, 'P'), clientId: p.clientId, quoteId: p.quoteId || '',
       title: p.title, value: p.value, status: p.status || 'new', installDate: p.installDate || '',
       technicianId: p.technicianId || '', siteNotes: p.siteNotes || '', warrantyMonths: p.warrantyMonths ?? 12,
       createdAt: new Date().toISOString().slice(0, 10),
     };
-    this.state.update(st => ({ ...st, projects: [project, ...st.projects] }));
+    this.put('projects', project);
     return project;
   }
   deleteProject(id: string) {
-    this.state.update(s => ({
-      ...s,
-      projects: s.projects.filter(p => p.id !== id),
-      invoices: s.invoices.filter(i => i.projectId !== id),
-      payments: s.payments.filter(p => p.projectId !== id),
-      tickets: s.tickets.filter(t => t.projectId !== id),
-    }));
+    this.remove('projects', id);
+    this.state().invoices.filter(i => i.projectId === id).forEach(i => this.remove('invoices', i.id));
+    this.state().payments.filter(p => p.projectId === id).forEach(p => this.remove('payments', p.id));
+    this.state().tickets.filter(t => t.projectId === id).forEach(t => this.remove('tickets', t.id));
   }
 
   // ---------- invoices & payments ----------
   addInvoice(projectId: string, amount: number, note = '', date = ''): Invoice {
-    const s = this.state();
-    const project = s.projects.find(p => p.id === projectId);
+    const project = this.state().projects.find(p => p.id === projectId);
     const inv: Invoice = {
-      id: this.id('inv'), number: this.nextSeq(s.invoices, 'INV'), projectId,
-      clientId: project?.clientId || '', date: date || new Date().toISOString().slice(0, 10),
-      amount, note,
+      id: this.id('inv'), number: this.nextSeq(this.state().invoices, 'INV'), projectId,
+      clientId: project?.clientId || '', date: date || new Date().toISOString().slice(0, 10), amount, note,
     };
-    this.state.update(st => ({ ...st, invoices: [inv, ...st.invoices] }));
+    this.put('invoices', inv);
     return inv;
   }
   addPayment(invoiceId: string, amount: number, method: Payment['method'], note = '', date = ''): Payment {
-    const s = this.state();
-    const inv = s.invoices.find(i => i.id === invoiceId);
+    const inv = this.state().invoices.find(i => i.id === invoiceId);
     const pay: Payment = {
       id: this.id('pay'), invoiceId, projectId: inv?.projectId || '', date: date || new Date().toISOString().slice(0, 10),
       amount, method, note,
     };
-    this.state.update(st => ({ ...st, payments: [pay, ...st.payments] }));
+    this.put('payments', pay);
     return pay;
   }
-  deletePayment(id: string) {
-    this.state.update(s => ({ ...s, payments: s.payments.filter(p => p.id !== id) }));
-  }
+  deletePayment(id: string) { this.remove('payments', id); }
 
   // ---------- tickets ----------
   saveTicket(t: Partial<Ticket> & { projectId: string }): Ticket {
-    let saved: Ticket;
-    this.state.update(s => {
-      const project = s.projects.find(p => p.id === t.projectId);
-      if (t.id) {
-        saved = { ...(s.tickets.find(x => x.id === t.id) as Ticket), ...t } as Ticket;
-        return { ...s, tickets: s.tickets.map(x => (x.id === t.id ? saved : x)) };
-      }
-      saved = {
-        id: this.id('tk'), projectId: t.projectId, clientId: project?.clientId || '',
-        date: t.date || new Date().toISOString().slice(0, 10), issue: t.issue || '',
-        technicianId: t.technicianId || '', cost: t.cost || 0, status: t.status || 'open', notes: t.notes || '',
-      };
-      return { ...s, tickets: [saved, ...s.tickets] };
-    });
-    return saved!;
+    const current = t.id ? this.state().tickets.find(x => x.id === t.id) : undefined;
+    const project = this.state().projects.find(p => p.id === t.projectId);
+    const saved: Ticket = current
+      ? { ...current, ...t } as Ticket
+      : {
+          id: this.id('tk'), projectId: t.projectId, clientId: project?.clientId || '',
+          date: t.date || new Date().toISOString().slice(0, 10), issue: t.issue || '',
+          technicianId: t.technicianId || '', cost: t.cost || 0, status: t.status || 'open', notes: t.notes || '',
+        };
+    this.put('tickets', saved);
+    return saved;
   }
-  deleteTicket(id: string) {
-    this.state.update(s => ({ ...s, tickets: s.tickets.filter(t => t.id !== id) }));
-  }
+  deleteTicket(id: string) { this.remove('tickets', id); }
 
   // ---------- settings ----------
   saveCompany(c: Company) {
+    setDoc(this.meta('company'), c).catch(e => console.error(e));
     this.state.update(s => ({ ...s, company: c }));
   }
   saveTechnician(t: Partial<Technician> & { id?: string }) {
-    this.state.update(s => {
-      if (t.id) return { ...s, technicians: s.technicians.map(x => (x.id === t.id ? { ...x, ...t } as Technician : x)) };
-      return { ...s, technicians: [...s.technicians, { id: this.id('t'), name: t.name || '', phone: t.phone || '' }] };
-    });
+    const current = t.id ? this.state().technicians.find(x => x.id === t.id) : undefined;
+    const saved: Technician = current
+      ? { ...current, ...t } as Technician
+      : { id: this.id('t'), name: t.name || '', phone: t.phone || '' };
+    this.put('technicians', saved);
   }
-  deleteTechnician(id: string) {
-    this.state.update(s => ({ ...s, technicians: s.technicians.filter(t => t.id !== id) }));
-  }
+  deleteTechnician(id: string) { this.remove('technicians', id); }
+
   saveUser(u: Partial<AppUser> & { id?: string }) {
-    this.state.update(s => {
-      if (u.id) return { ...s, users: s.users.map(x => (x.id === u.id ? { ...x, ...u } as AppUser : x)) };
-      return { ...s, users: [...s.users, { id: this.id('u'), username: u.username || '', password: u.password || '', name: u.name || '', role: u.role || 'viewer' }] };
-    });
+    const current = u.id ? this.state().users.find(x => x.id === u.id) : undefined;
+    const saved: AppUser = current
+      ? { ...current, ...u } as AppUser
+      : { id: this.id('u'), username: (u.username || '').toLowerCase(), name: u.name || '', role: u.role || 'viewer', password: '' };
+    const list = [...this.state().users.filter(x => x.id !== saved.id), saved];
+    setDoc(this.meta('staff'), { list }).catch(e => console.error(e));
+    this.state.update(s => ({ ...s, users: list }));
   }
   deleteUser(id: string) {
-    this.state.update(s => ({ ...s, users: s.users.filter(u => u.id !== id) }));
+    const list = this.state().users.filter(u => u.id !== id);
+    setDoc(this.meta('staff'), { list }).catch(e => console.error(e));
+    this.state.update(s => ({ ...s, users: list }));
   }
-  resetDemo() { this.state.set(seedState()); }
-  clearData() {
-    const s = this.state();
-    this.state.set({
-      ...s, clients: [], quotes: [], projects: [], invoices: [], payments: [], tickets: [],
-    });
+
+  async resetDemo() {
+    const seed = seedState();
+    const batch = writeBatch(firestore);
+    COLS.forEach(c => { (seed as any)[c].forEach((item: any) => batch.set(doc(firestore, `${this.path(c)}/${item.id}`), item)); });
+    batch.set(this.meta('company'), seed.company);
+    await batch.commit();
   }
+
+  async clearData() {
+    const batch = writeBatch(firestore);
+    COLS.forEach(c => (this.state() as any)[c].forEach((item: any) => batch.delete(doc(firestore, `${this.path(c)}/${item.id}`))));
+    await batch.commit();
+    this.state.update(s => ({ ...s, clients: [], quotes: [], projects: [], invoices: [], payments: [], tickets: [] }));
+  }
+
   exportJson(): string { return JSON.stringify(this.state(), null, 2); }
   importJson(raw: string): boolean {
     try {
       const parsed = JSON.parse(raw) as AppState;
-      if (!parsed.clients || !parsed.users) return false;
-      this.state.set(parsed);
+      if (!parsed.clients) return false;
+      COLS.forEach(c => (parsed as any)[c]?.forEach((item: any) => this.put(c as Col, item)));
+      if (parsed.company) this.saveCompany(parsed.company);
       return true;
     } catch { return false; }
   }

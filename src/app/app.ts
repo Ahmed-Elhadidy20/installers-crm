@@ -10,7 +10,9 @@ import { LoginPage } from './pages/login';
   selector: 'app-root',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, LoginPage],
   template: `
-    @if (!auth.isLoggedIn()) {
+    @if (auth.initializing()) {
+      <div class="login-page"><div class="muted" style="color:#94a3b8">بيفتح…</div></div>
+    } @else if (!auth.isLoggedIn()) {
       <app-login />
     } @else {
       <div class="shell">
@@ -62,7 +64,9 @@ import { LoginPage } from './pages/login';
               <span class="chip chip-draft">وضع العرض — قراءة فقط</span>
             }
           </header>
-          <main class="content"><router-outlet /></main>
+          <main class="content">
+            @if (db.ready()) { <router-outlet /> } @else { <div class="empty">بيحمّل البيانات…</div> }
+          </main>
         </div>
 
         <nav class="bottom-nav">
@@ -96,5 +100,5 @@ export class App {
       this.menuOpen.set(false);
     });
   }
-  logout() { this.auth.logout(); this.router.navigate(['/dashboard']); }
+  async logout() { await this.auth.logout(); this.router.navigate(['/dashboard']); }
 }
