@@ -26,8 +26,11 @@ export class Auth {
   }
 
   login(username: string, password: string): string {
+    if (!this.db.state().users?.length) this.db.resetDemo();
+    const user = (username || '').trim().toLowerCase();
+    const pass = (password || '').trim();
     const u = this.db.state().users.find(
-      x => x.username.trim().toLowerCase() === (username || '').trim().toLowerCase() && x.password === password
+      x => x.username.trim().toLowerCase() === user && x.password.trim() === pass
     );
     if (!u) return 'اسم المستخدم أو كلمة المرور غير صحيحة';
     this.user.set({ ...u });

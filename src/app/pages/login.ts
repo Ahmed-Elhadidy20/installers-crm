@@ -13,14 +13,19 @@ import { Db } from '../core/db';
         <h1>{{ db.state().company.name }}</h1>
         <p class="sub">نظام إدارة شركات التركيبات — كاميرات، تيار خفيف، سنترالات</p>
 
-        <form (ngSubmit)="submit()" class="stack">
+        <div class="row" style="gap:8px;margin-bottom:16px">
+          <button class="btn btn-dark" style="flex:1" type="button" (click)="quick('admin')">دخول كمدير</button>
+          <button class="btn" style="flex:1" type="button" (click)="quick('demo')">عرض تجريبي</button>
+        </div>
+
+        <form (ngSubmit)="submit()" class="stack" autocomplete="off">
           <div class="field">
             <label>اسم المستخدم</label>
             <input class="input" name="u" [(ngModel)]="username" autocomplete="username" placeholder="admin" />
           </div>
           <div class="field">
             <label>كلمة المرور</label>
-            <input class="input" name="p" type="password" [(ngModel)]="password" autocomplete="current-password" placeholder="••••••" />
+            <input class="input" name="p" type="password" [(ngModel)]="password" autocomplete="off" placeholder="••••••" />
           </div>
           @if (error()) { <div class="alert alert-error">{{ error() }}</div> }
           <button class="btn btn-primary" type="submit" style="width:100%;padding:12px">دخول</button>
@@ -43,6 +48,14 @@ export class LoginPage {
   readonly error = signal('');
 
   submit() {
+    const err = this.auth.login(this.username, this.password);
+    this.error.set(err);
+  }
+
+  quick(user: 'admin' | 'demo') {
+    this.username = user;
+    this.password = user === 'admin' ? 'Admin2026!' : 'Demo2026!';
+    this.error.set('');
     const err = this.auth.login(this.username, this.password);
     this.error.set(err);
   }
