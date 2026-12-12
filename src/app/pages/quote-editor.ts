@@ -1,0 +1,169 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { Db } from '../core/db';
+import { Auth } from '../core/auth';
+import { Icon } from '../ui/icon';
+import { ItemKind, KIND_LABEL, Quote, QuoteItem, QUOTE_LABEL } from '../core/models';
+import { addDays, money, today } from '../core/fmt';
+import { quoteSubtotal, quoteTotal } from '../core/calc';
+
+@Component({
+  selector: 'app-quote-editor',
+  imports: [FormsModule, RouterLink, Icon],
+  template: `
+    @if (quote(); as q) {
+      <div class="page-head">
+        <div>
+          <a class="small muted" routerLink="/quotes">← العروض</a>
+          <h1>{{ q.number }}</h1>
+          <div class="sub">حالة العرض: <span class="chip chip-{{ q.status }}">{{ label(q.status) }}</span></div>
+        </div>
+        <div class="actions">
+          <a class="btn" [routerLink]="['/quotes', q.id, 'print']"><app-icon name="printer" /> طباعة / PDF</a>
+          @if (auth.canWrite()) {
+            <button class="btn" (click)="save()">حفظ</button>
+            @if (q.status === 'draft') { <button class="btn btn-dark" (click)="saveAndSend()">حفظ وإرسال</button> }
+            @if (q.status === 'sent') { <button class="btn btn-primary" (click)="accept()">قبول وتحويل لمشروع</button> }
+          }
+        </div>
+      </div>
+
+      <div class="grid grid-2" style="grid-template-columns: 1.6fr 1fr;align-items:start">
+        <div class="card">
+          <div class="card-head"><h3>بنود العرض</h3>
+            @if (auth.canWrite()) { <button class="btn btn-sm more" (click)="addItem()"><app-icon name="plus" /> بند</button> }
+          </div>
+          <div class="table-wrap">
+            <table class="tbl">
+              <thead><tr><th>النوع</th><th>البيان</th><th style="width:70px">الكمية</th><th style="width:110px">السعر</th><th>الإجمالي</th><th></th></tr></thead>
+              <tbody>
+                @for (i of q.items; track i.id; let idx = $index) {
+                  <tr>
+                    <td>
+                      <select class="select" [ngModel]="i.kind" (ngModelChange)="setKind(idx, $event)" [disabled]="!auth.canWrite()">
+                        @for (k of kinds; track k) { <option [value]="k">{{ kindLabel(k) }}</option> }
+                      </select>
+                    </td>
+                    <td><input class="input" [(ngModel)]="i.name" [disabled]="!auth.canWrite()" placeholder="وصف البند" /></td>
+                    <td><input class="input" type="number" min="1" [(ngModel)]="i.qty" [disabled]="!auth.canWrite()" /></td>
+                    <td><input class="input" type="number" min="0" [(ngModel)]="i.price" [disabled]="!auth.canWrite()" /></td>
+                    <td class="num" style="font-weight:600">{{ money(i.qty * i.price) }}</td>
+                    <td>
+                      @if (auth.canWrite()) { <button class="btn btn-sm btn-icon btn-danger" (click)="removeItem(idx)"><app-icon name="trash" /></button> }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="6"><div class="empty">ابدأ بإضافة بند للعرض</div></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="card-pad" style="border-top:1px solid var(--line)">
+            <div class="row wrap">
+              <span class="muted small">الإجمالي قبل الخصم: <b style="color:var(--ink)">{{ money(subtotal()) }}</b></span>
+              <div class="spacer"></div>
+              <div class="field" style="max-width:170px">
+                <label>خصم (ج.م)</label>
+                <input class="input" type="number" min="0" [(ngModel)]="q.discount" [disabled]="!auth.canWrite()" />
+              </div>
+              <div style="text-align:left">
+                <div class="small muted">الإجمالي النهائي</div>
+                <div style="font-size:22px;font-weight:800">{{ money(total()) }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="card card-pad stack">
+            <h3>بيانات العرض</h3>
+            <div class="field"><label>العميل</label>
+              <select class="select" [(ngModel)]="q.clientId" [disabled]="!auth.canWrite()">
+                <option value="">اختر العميل</option>
+                @for (c of db.state().clients; track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+              </select>
+            </div>
+            <div class="grid grid-2">
+              <div class="field"><label>التاريخ</label><input class="input" type="date" [(ngModel)]="q.date" [disabled]="!auth.canWrite()" /></div>
+              <div class="field"><label>صالح حتى</label><input class="input" type="date" [(ngModel)]="q.validUntil" [disabled]="!auth.canWrite()" /></div>
+            </div>
+            <div class="field"><label>ملاحظات للعميل</label>
+              <textarea class="textarea" [(ngModel)]="q.notes" [disabled]="!auth.canWrite()" placeholder="مدة التنفيذ، طريقة الدفع، أي تفاصيل"></textarea>
+            </div>
+          </div>
+
+          @if (q.status === 'sent' && auth.canWrite()) {
+            <div class="card card-pad">
+              <div class="small muted">العميل رد؟</div>
+              <div class="row mt-2">
+                <button class="btn btn-sm" (click)="setStatus('rejected')">مرفوض</button>
+                <button class="btn btn-sm btn-primary" (click)="accept()">مقبول</button>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    } @else {
+      <div class="empty">العرض غير موجود</div>
+    }
+  `,
+})
+export class QuoteEditorPage {
+  readonly db = inject(Db);
+  readonly auth = inject(Auth);
+  private route = inject(ActivatedRoute);
+  private router = inject(Router);
+  readonly money = money;
+  readonly kinds: ItemKind[] = ['camera', 'dvr', 'cable', 'install', 'other'];
+  readonly kindLabel = (k: ItemKind) => KIND_LABEL[k];
+  readonly label = (s: any) => (QUOTE_LABEL as any)[s] || s;
+
+  private id = this.route.snapshot.paramMap.get('id') || '';
+  private draft: Quote = this.id && this.id !== 'new'
+    ? JSON.parse(JSON.stringify(this.db.state().quotes.find(q => q.id === this.id) || this.db.newQuote()))
+    : this.db.newQuote();
+
+  readonly quote = signal<Quote | null>(this.draft);
+  readonly subtotal = computed(() => quoteSubtotal(this.quote() as Quote));
+  readonly total = computed(() => quoteTotal(this.quote() as Quote));
+
+  addItem() {
+    const q = this.quote(); if (!q) return;
+    const item: QuoteItem = { id: 'qi-' + Date.now().toString(36), kind: 'camera', name: '', qty: 1, price: 0 };
+    this.quote.set({ ...q, items: [...q.items, item] });
+  }
+  removeItem(i: number) {
+    const q = this.quote(); if (!q) return;
+    this.quote.set({ ...q, items: q.items.filter((_, x) => x !== i) });
+  }
+  setKind(i: number, kind: ItemKind) {
+    const q = this.quote(); if (!q) return;
+    const items = q.items.map((it, x) => (x === i ? { ...it, kind } : it));
+    this.quote.set({ ...q, items });
+  }
+  save() {
+    const q = this.quote(); if (!q) return;
+    if (!q.clientId) { alert('اختر العميل الأول'); return; }
+    if (!q.validUntil) q.validUntil = addDays(q.date || today(), 14);
+    this.db.saveQuote(q);
+    if (!this.id || this.id === 'new') this.router.navigate(['/quotes', q.id]);
+  }
+  saveAndSend() {
+    const q = this.quote(); if (!q) return;
+    this.quote.set({ ...q, status: 'sent' });
+    this.save();
+  }
+  setStatus(s: any) {
+    const q = this.quote(); if (!q) return;
+    this.quote.set({ ...q, status: s });
+    this.save();
+  }
+  accept() {
+    const q = this.quote(); if (!q) return;
+    if (!q.clientId) { alert('اختر العميل الأول'); return; }
+    this.db.saveQuote({ ...q, status: 'accepted' });
+    const p = this.db.convertQuote({ ...q, status: 'accepted' });
+    this.router.navigate(['/projects', p.id]);
+  }
+}
