@@ -23,6 +23,7 @@ export class Db {
   readonly state = signal<AppState>(emptyState());
   readonly readOnly = signal(true);
   readonly ready = signal(false);
+  readonly loadError = signal('');
   readonly storeId = STORE_ID;
   private started = false;
   private uid = '';
@@ -34,26 +35,36 @@ export class Db {
     this.uid = uid;
     if (this.started) return;
     this.started = true;
+    this.loadError.set('');
 
-    const snapshots = await Promise.all(COLS.map(c => getDocs(collection(firestore, this.path(c)))));
-    const next: AppState = emptyState();
-    COLS.forEach((c, i) => {
-      (next as any)[c] = snapshots[i].docs.map(d => ({ id: d.id, ...d.data() }));
-    });
+    try {
+      const snapshots = await Promise.all(COLS.map(c => getDocs(collection(firestore, this.path(c)))));
+      const next: AppState = emptyState();
+      COLS.forEach((c, i) => {
+        (next as any)[c] = snapshots[i].docs.map(d => ({ id: d.id, ...d.data() }));
+      });
 
-    const [companySnap, staffSnap] = await Promise.all([getDoc(this.meta('company')), getDoc(this.meta('staff'))]);
-    if (companySnap.exists()) next.company = companySnap.data() as Company;
-    if (staffSnap.exists()) next.users = (staffSnap.data()?.['list'] || []) as AppUser[];
+      const [companySnap, staffSnap] = await Promise.all([getDoc(this.meta('company')), getDoc(this.meta('staff'))]);
+      if (companySnap.exists()) next.company = companySnap.data() as Company;
+      if (staffSnap.exists()) next.users = (staffSnap.data()?.['list'] || []) as AppUser[];
 
-    const empty = COLS.every(c => (next as any)[c].length === 0);
-    if (empty && this.readOnly() === false) {
-      await this.seedToFirestore();
-      return; // snapshots below will pick the seeded data up
+      const empty = COLS.every(c => (next as any)[c].length === 0);
+      if (empty && this.readOnly() === false) {
+        await this.seedToFirestore();
+        return; // snapshots below will pick the seeded data up
+      }
+
+      this.state.set(next);
+      this.ready.set(true);
+      this.subscribe();
+    } catch (e: any) {
+      const code = String(e?.code || '');
+      this.loadError.set(code.includes('permission-denied')
+        ? 'مفيش صلاحية قراءة البيانات من السحابة. قواعد Firestore محتاجة تتفعّل، أو الحساب ده مش عضو في الشركة.'
+        : 'مش قادر أحمّل البيانات من السحابة (' + (code.replace('firestore/', '') || 'خطأ في الاتصال') + '). اتأكد من النت وحدّث الصفحة.');
+      this.ready.set(true);
+      console.error(e);
     }
-
-    this.state.set(next);
-    this.ready.set(true);
-    this.subscribe();
   }
 
   private subscribe() {

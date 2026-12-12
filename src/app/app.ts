@@ -51,6 +51,9 @@ import { LoginPage } from './pages/login';
         </aside>
 
         <div class="main">
+          @if (db.loadError()) {
+            <div class="alert alert-error" style="margin:12px 16px 0">{{ db.loadError() }}</div>
+          }
           <header class="topbar">
             <button class="menu-btn" (click)="menuOpen.set(true)" aria-label="القائمة"><app-icon name="menu" /></button>
             <div>
