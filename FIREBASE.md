@@ -3,7 +3,7 @@
 - Project: `eh-installers` (Spark) — web app "installers-crm"
 - Config في `src/app/core/firebase.ts`
 - Auth: Email/Password مفعّل. الحسابان (اتأكدت منهم بـ REST):
-  - admin@ehinstallers.app / Admin2026! → uid `IRKtQdh8PuUD94oqDlbhEUzGPhy1`
+  - admin@ehinstallers.app (كلمة المرور في الخزنة، مش في الريبو) → uid `IRKtQdh8PuUD94oqDlbhEUzGPhy1`
   - demo@ehinstallers.app / Demo2026! → uid `ALlupQAylENbsWTfCKVSnQS62oo2`
 - Firestore: قاعدة اسمها `default` (مش `(default)`) — الكود بيستخدم `getFirestore(app, 'default')`.
 - **الواقف:** نشر قواعد الأمان. محرر القواعد في كونسول Google Cloud (Firestore → Security) بيرفض اللصق البرمجي (CodeMirror داخل iframe)، فلازم تنشر يدوي:

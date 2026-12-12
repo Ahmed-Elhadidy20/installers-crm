@@ -189,7 +189,7 @@ export function seedState(): AppState {
       { id: 't3', name: 'مصطفى الشريف', phone: '01223456789' },
     ],
     users: [
-      { id: 'u1', username: 'admin', password: 'Admin2026!', name: 'أحمد الحديدي', role: 'admin' },
+      { id: 'u1', username: 'admin', password: '', name: 'أحمد الحديدي', role: 'admin' },
       { id: 'u2', username: 'demo', password: 'Demo2026!', name: 'حساب العرض التجريبي', role: 'viewer' },
     ],
     company: {
