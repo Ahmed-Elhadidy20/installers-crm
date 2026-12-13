@@ -24,7 +24,7 @@ export class Auth {
       }
       const role = await this.roleOf(fbUser.uid);
       const username = (fbUser.email || '').split('@')[0];
-      this.user.set({ id: fbUser.uid, username, name: fbUser.displayName || (username === 'admin' ? 'أحمد الحديدي' : 'حساب العرض التجريبي'), role, password: '' });
+      this.user.set({ id: fbUser.uid, username, name: fbUser.displayName || (username.startsWith('admin') ? 'أحمد الحديدي' : 'حساب العرض التجريبي'), role, password: '' });
       this.db.readOnly.set(role !== 'admin');
       await this.db.start(fbUser.uid);
       this.initializing.set(false);
