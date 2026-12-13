@@ -2,7 +2,7 @@ import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Db } from '../core/db';
 import { Icon } from '../ui/icon';
-import { money, num, fmtShort, fmtDate, lastMonths, monthLabel, today, daysBetween } from '../core/fmt';
+import { money, num, fmtShort, fmtDate, lastMonths, monthLabel, today, daysBetween, str } from '../core/fmt';
 import { PROJECT_LABEL, QUOTE_LABEL } from '../core/models';
 import { acceptanceRate, clientName, monthProjects, projectRemaining, revenueByMonth, techName, totalReceivables } from '../core/calc';
 
@@ -145,13 +145,13 @@ export class DashboardPage {
   readonly upcoming = computed(() =>
     this.db.state().projects
       .filter(p => p.installDate && (p.status === 'scheduled' || p.status === 'in_progress' || p.status === 'new'))
-      .sort((a, b) => a.installDate.localeCompare(b.installDate)).slice(0, 5));
+      .sort((a, b) => str(a.installDate).localeCompare(str(b.installDate))).slice(0, 5));
 
   readonly followUp = computed(() =>
-    this.db.state().quotes.filter(q => q.status === 'sent').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5));
+    this.db.state().quotes.filter(q => q.status === 'sent').sort((a, b) => str(a.date).localeCompare(str(b.date))).slice(0, 5));
 
   readonly recentPayments = computed(() =>
-    [...this.db.state().payments].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5));
+    [...this.db.state().payments].sort((a, b) => str(b.date).localeCompare(str(a.date))).slice(0, 5));
 
   clientOf(projectId: string) {
     return this.db.state().projects.find(p => p.id === projectId)?.clientId || '';

@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Db } from '../core/db';
 import { Icon } from '../ui/icon';
-import { lastMonths, money, monthLabel, today } from '../core/fmt';
+import { lastMonths, money, monthLabel, today, str } from '../core/fmt';
 import { acceptanceRate, clientName, monthProjects, projectRemaining, revenueByMonth, totalReceivables } from '../core/calc';
 
 @Component({
@@ -92,7 +92,7 @@ export class ReportsPage {
   readonly m = computed(() => monthProjects(this.db.state(), this.month()));
   readonly acc = computed(() => acceptanceRate(this.db.state()));
   readonly receivables = computed(() => totalReceivables(this.db.state()));
-  readonly monthRevenue = computed(() => this.db.state().payments.filter(p => p.date.startsWith(this.month())).reduce((t, p) => t + p.amount, 0));
+  readonly monthRevenue = computed(() => this.db.state().payments.filter(p => str(p.date).startsWith(this.month())).reduce((t, p) => t + p.amount, 0));
   readonly bars = computed(() => revenueByMonth(this.db.state(), lastMonths(6)).map(b => ({ ...b, label: monthLabel(b.key) })));
   height(v: number) { const max = Math.max(1, ...this.bars().map(b => b.value)); return Math.max(3, Math.round((v / max) * 100)); }
   readonly topClients = computed(() => this.db.state().clients.map(c => {

@@ -2,7 +2,7 @@ import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Db } from '../core/db';
 import { Icon } from '../ui/icon';
-import { fmtDate, money } from '../core/fmt';
+import { fmtDate, money, str } from '../core/fmt';
 import { clientName, invoicePaid } from '../core/calc';
 import { METHOD_LABEL } from '../core/models';
 
@@ -59,8 +59,8 @@ export class InvoicesPage {
   readonly name = (id: string) => clientName(this.db.state(), id);
   readonly method = (m: any) => (METHOD_LABEL as any)[m] || m;
   readonly paid = (id: string) => invoicePaid(this.db.state(), id);
-  readonly rows = computed(() => [...this.db.state().invoices].sort((a, b) => b.date.localeCompare(a.date)));
-  readonly payments = computed(() => [...this.db.state().payments].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12));
+  readonly rows = computed(() => [...this.db.state().invoices].sort((a, b) => str(b.date).localeCompare(str(a.date))));
+  readonly payments = computed(() => [...this.db.state().payments].sort((a, b) => str(b.date).localeCompare(str(a.date))).slice(0, 12));
   readonly totalInvoiced = computed(() => this.db.state().invoices.reduce((t, i) => t + i.amount, 0));
   readonly totalPaid = computed(() => this.db.state().payments.reduce((t, p) => t + p.amount, 0));
   projectTitle(id: string) { return this.db.state().projects.find(p => p.id === id)?.title || '—'; }

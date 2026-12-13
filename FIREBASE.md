@@ -39,3 +39,17 @@ service cloud.firestore {
 - أول دخول لـ admin بيعمل seed كامل (~80 مستند) + مستند `stores/eh-installers` فيه `members`.
 - البيانات: `stores/eh-installers/{clients,quotes,projects,invoices,payments,tickets,technicians}` + `meta/company` + `meta/staff`.
 - **ملاحظة:** النسخة اللايف الحالية لسه بتشتغل على localStorage. متعملش deploy لنسخة Firebase قبل ما القواعد تتنشر.
+
+## النشر بعد تفعيل القواعد (أمر واحد)
+
+```bash
+ADMIN_PASS_FILE=/tmp/admin-pass.txt \
+CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... \
+./scripts/seed-and-deploy.sh
+```
+
+السكربت بيعمل بالترتيب: seed للبيانات من `src/app/core/seed.ts` (نفس بيانات التطبيق، مستحيل تختلف) → يتأكد إن حساب الديمو بيقرأ (200) ومش بيكتب (403) → يبني وينشر على Cloudflare Pages. لو أي خطوة فشلت بيوقف ومش بينشر.
+
+- `scripts/seed-firestore.mjs` — الـseed لوحده (فيه `--dry-run` بيتحقق من الحمولة من غير شبكة).
+- `scripts/verify-live.mjs` — فحص الموقع اللايف: الديمو بيقرأ من غير أخطاء وبمنع الكتابة، والأدمن بيقرأ ويكتب (محتاج `npm i -D @playwright/test`).
+- `firebase.json` + `firestore.rules` — نفس القواعد اللي منشورة، عشان أي تعديل مستقبلي يتم من الريبو.

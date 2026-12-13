@@ -5,6 +5,9 @@ export function money(n: number): string {
   const v = Math.round((n || 0) * 100) / 100;
   return v.toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ج.م';
 }
+export function str(v: unknown): string {
+  return typeof v === 'string' ? v : '';
+}
 export function num(n: number): string {
   return (n || 0).toLocaleString('en-US');
 }
