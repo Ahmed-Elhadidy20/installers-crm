@@ -1,0 +1,24 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.uid == 'IRKtQdh8PuUD94oqDlbhEUzGPhy1';
+    }
+    function isMember(sid) {
+      return request.auth != null && (
+        isAdmin() ||
+        request.auth.uid == 'ALlupQAylENbsWTfCKVSnQS62oo2' ||
+        (exists(/databases/$(database)/documents/stores/$(sid)) &&
+         get(/databases/$(database)/documents/stores/$(sid)).data.members[request.auth.uid] != null)
+      );
+    }
+    match /stores/{sid} {
+      allow read: if isMember(sid);
+      allow write: if isAdmin();
+    }
+    match /stores/{sid}/{col}/{docId} {
+      allow read: if isMember(sid);
+      allow write: if isAdmin();
+    }
+  }
+}
