@@ -26,7 +26,7 @@ const DATABASE = args.database || 'default';
 const API_KEY = args['api-key'] || 'AIzaSyC3XACXOW1UtWXsOQqxor4s65sUXtJNR9w';
 const EMAIL = args.email || 'admin@ehinstallers.app';
 const STORE = args.store || 'eh-installers';
-const ADMIN_UID = 'IRKtQdh8PuUD94oqDlbhEUzGPhy1';
+const ADMIN_UIDS = ['IRKtQdh8PuUD94oqDlbhEUzGPhy1', 'wLprvPMZsHgfIuP2k7LzUDHe8xl2'];
 const DEMO_UID = 'ALlupQAylENbsWTfCKVSnQS62oo2';
 const DRY = args['dry-run'] === 'true';
 const HOST = args.host || '';
@@ -107,7 +107,7 @@ console.log('signed in as', EMAIL);
 
 await put(token, `stores/${STORE}`, {
   name: seed.company.name,
-  members: { [ADMIN_UID]: 'admin', [DEMO_UID]: 'viewer' },
+  members: { ...Object.fromEntries(ADMIN_UIDS.map(u => [u, 'admin'])), [DEMO_UID]: 'viewer' },
   createdAt: new Date().toISOString(),
 });
 for (const c of COLLECTIONS) {

@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 
 const URL = process.env.APP_URL || 'https://installers-crm.pages.dev/';
 const adminPass = process.env.ADMIN_PASS_FILE ? readFileSync(process.env.ADMIN_PASS_FILE, 'utf8').trim() : '';
+const adminUser = process.env.ADMIN_USER || 'admin';
 const fails = [];
 const check = (ok, label) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}`); if (!ok) fails.push(label); };
 
@@ -34,7 +35,7 @@ const errorBanner = (t) => /مفيش صلاحية|مش قادر أحمّل/.test
 if (adminPass) {
   const p = await browser.newPage({ viewport: { width: 1440, height: 950 } });
   await p.goto(URL, { waitUntil: 'networkidle' });
-  await p.fill('input[name="u"]', 'admin');
+  await p.fill('input[name="u"]', adminUser);
   await p.fill('input[name="p"]', adminPass);
   await p.click('button[type="submit"]');
   await p.waitForTimeout(9000);

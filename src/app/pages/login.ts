@@ -32,7 +32,7 @@ import { Db } from '../core/db';
 
         <div class="demo-box">
           <b>حسابات التجربة</b>
-          <div class="cred"><span>مدير النظام</span><span>admin / كلمة المرور مع صاحب النظام</span></div>
+          <div class="cred"><span>مدير النظام</span><span>admin أو admin2 — كلمة المرور مع صاحب النظام</span></div>
           <div class="cred"><span>عرض فقط</span><span>demo / Demo2026!</span></div>
         </div>
       </div>
