@@ -35,6 +35,8 @@ export interface Technician { id: string; name: string; phone: string; }
 export interface AppUser { id: string; username: string; password: string; name: string; role: Role; }
 export interface Company {
   name: string; phone: string; address: string; taxId: string; tagline: string;
+  /** Commercial register number. Empty means the line is not printed at all. */
+  commercialReg?: string;
   /** Data URL of the logo printed on invoices and receipts. */
   logo?: string;
   /** VAT percentage already included in invoice amounts. 0 hides the tax line. */

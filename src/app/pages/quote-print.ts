@@ -22,7 +22,8 @@ import { quoteSubtotal, quoteTotal } from '../core/calc';
             <div style="font-size:21px;font-weight:800">{{ db.state().company.name }}</div>
             <div class="small muted">{{ db.state().company.tagline }}</div>
             <div class="small" style="margin-top:6px">{{ db.state().company.address }} • {{ db.state().company.phone }}</div>
-            <div class="small muted">السجل الضريبي: {{ db.state().company.taxId }}</div>
+            @if (db.state().company.commercialReg) { <div class="small muted">السجل التجاري: {{ db.state().company.commercialReg }}</div> }
+            @if (db.state().company.taxId) { <div class="small muted">الرقم الضريبي: {{ db.state().company.taxId }}</div> }
           </div>
           <div style="margin-inline-start:auto;text-align:left">
             <div style="font-size:18px;font-weight:800">عرض سعر</div>

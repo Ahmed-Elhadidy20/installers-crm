@@ -196,7 +196,8 @@ export function seedState(): AppState {
       name: 'الحديدي للأنظمة والتركيبات',
       phone: '01000412617',
       address: 'بلقاس، الدقهلية',
-      taxId: '٥٤٢-١١٨-٩٩٠',
+      taxId: '',
+      commercialReg: '',
       tagline: 'كاميرات مراقبة • تيار خفيف • سنترالات',
     },
   };

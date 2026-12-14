@@ -25,11 +25,12 @@ import { METHOD_LABEL } from '../core/models';
           <div>
             <div style="font-size:19px;font-weight:800">{{ company().name }}</div>
             <div class="small" style="margin-top:4px">{{ company().address }} • {{ company().phone }}</div>
-            <div class="small muted">السجل الضريبي: {{ company().taxId || '—' }}</div>
+            @if (company().commercialReg) { <div class="small muted">السجل التجاري: {{ company().commercialReg }}</div> }
+            @if (company().taxId) { <div class="small muted">الرقم الضريبي: {{ company().taxId }}</div> }
           </div>
           <div style="margin-inline-start:auto;text-align:left">
             <div style="font-size:17px;font-weight:800">إيصال استلام نقدية</div>
-            <div class="small">{{ payment.number || '—' }}</div>
+            @if (payment.number) { <div class="small">{{ payment.number }}</div> }
             <div class="small muted">{{ fmtDate(payment.date) }}</div>
           </div>
         </div>

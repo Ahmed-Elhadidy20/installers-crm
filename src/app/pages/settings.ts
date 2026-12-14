@@ -18,9 +18,13 @@ import { Company, AppUser } from '../core/models';
         <div class="field"><label>الوصف المختصر</label><input class="input" [(ngModel)]="company.tagline" [disabled]="!auth.canWrite()" /></div>
         <div class="grid grid-2">
           <div class="field"><label>التليفون</label><input class="input" [(ngModel)]="company.phone" dir="ltr" [disabled]="!auth.canWrite()" /></div>
-          <div class="field"><label>السجل الضريبي</label><input class="input" [(ngModel)]="company.taxId" [disabled]="!auth.canWrite()" /></div>
+          <div class="field"><label>الرقم الضريبي</label><input class="input" [(ngModel)]="company.taxId" [disabled]="!auth.canWrite()" placeholder="سيبه فاضي لو مش عندك" /></div>
         </div>
-        <div class="field"><label>العنوان</label><input class="input" [(ngModel)]="company.address" [disabled]="!auth.canWrite()" /></div>
+        <div class="grid grid-2">
+          <div class="field"><label>السجل التجاري</label><input class="input" [(ngModel)]="company.commercialReg" [disabled]="!auth.canWrite()" placeholder="سيبه فاضي لو مش عندك" /></div>
+          <div class="field"><label>العنوان</label><input class="input" [(ngModel)]="company.address" [disabled]="!auth.canWrite()" /></div>
+        </div>
+        <div class="hint">السجل التجاري والرقم الضريبي مش بيطلعوا في الطباعة غير لما تكتبهم. سيبهم فاضيين لو الشركة مش مسجلة.</div>
         <div class="grid grid-2">
           <div class="field"><label>ضريبة القيمة المضافة % (0 = مفيش)</label>
             <input class="input" type="number" min="0" max="100" [(ngModel)]="company.taxRate" [disabled]="!auth.canWrite()" placeholder="14" />

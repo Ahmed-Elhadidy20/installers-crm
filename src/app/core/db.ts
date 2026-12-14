@@ -17,7 +17,7 @@ type Col = (typeof COLS)[number];
 export function emptyState(): AppState {
   return {
     clients: [], quotes: [], projects: [], invoices: [], payments: [], tickets: [], technicians: [],
-    users: [], company: { name: 'شركتي للتركيبات', phone: '', address: '', taxId: '', tagline: 'كاميرات مراقبة • تيار خفيف • سنترالات' },
+    users: [], company: { name: 'شركتي للتركيبات', phone: '', address: '', taxId: '', commercialReg: '', tagline: 'كاميرات مراقبة • تيار خفيف • سنترالات' },
   };
 }
 
