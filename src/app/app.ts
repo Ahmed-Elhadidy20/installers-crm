@@ -54,6 +54,22 @@ import { LandingPage } from './pages/landing';
           @if (db.loadError()) {
             <div class="alert alert-error" style="margin:12px 16px 0">{{ db.loadError() }}</div>
           }
+          @if (!db.online()) {
+            <div class="alert alert-warn" style="margin:12px 16px 0">
+              مفيش نت دلوقتي — أي تغيير بيتحفظ على الجهاز، وهيتزامن أول ما النت يرجع.
+            </div>
+          }
+          @if (db.unsynced() > 0) {
+            <div class="alert alert-warn" style="margin:12px 16px 0">
+              فيه {{ db.unsynced() }} تغيير لسه بيتزامن مع السحابة…
+            </div>
+          }
+          @if (db.saveError()) {
+            <div class="alert alert-error" style="margin:12px 16px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+              <span style="flex:1">{{ db.saveError() }}</span>
+              <button class="btn btn-sm" style="background:#fff;border:1px solid #f6d4d4;color:#991b1b" (click)="db.retryNow()">إعادة المحاولة</button>
+            </div>
+          }
           <header class="topbar">
             <button class="menu-btn" (click)="menuOpen.set(true)" aria-label="القائمة"><app-icon name="menu" /></button>
             <div>

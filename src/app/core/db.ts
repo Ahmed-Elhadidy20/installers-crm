@@ -8,6 +8,8 @@ import {
 import { seedState } from './seed';
 import { firestore, STORE_ID, DEMO_UID } from './firebase';
 
+export interface SaveFailure { label: string; code: string; at: string; }
+
 const COLS = ['clients', 'quotes', 'projects', 'invoices', 'payments', 'tickets', 'technicians'] as const;
 type Col = (typeof COLS)[number];
 
@@ -25,8 +27,107 @@ export class Db {
   readonly ready = signal(false);
   readonly loadError = signal('');
   readonly storeId = STORE_ID;
+  /** Documents written here that Firestore has not confirmed yet. */
+  readonly unsynced = signal(0);
+  /** What to tell the user when a save did not go through. Empty when all is well. */
+  readonly saveError = signal('');
+  /** The last few failed saves, newest last, for the banner's details line. */
+  readonly failures = signal<SaveFailure[]>([]);
+  readonly online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
   private started = false;
   private uid = '';
+  private retryQueue: { label: string; run: () => Promise<void>; tries: number }[] = [];
+  private retryTimer: any = null;
+  private pendingPerCol = new Map<string, number>();
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => { this.online.set(true); void this.retryNow(); });
+      window.addEventListener('offline', () => this.online.set(false));
+    }
+  }
+
+  // ---------- saving, and what the user sees when a save fails ----------
+  /**
+   * Every write goes through here. A failure is never swallowed: it becomes a
+   * message in the banner, and a network failure is retried on its own with a
+   * growing delay until it lands.
+   */
+  private async write(label: string, run: () => Promise<void>) {
+    try {
+      await run();
+      if (!this.retryQueue.length) this.saveError.set('');
+    } catch (e: any) {
+      this.handleFailure(label, e, run);
+    }
+  }
+
+  private handleFailure(label: string, e: any, run: () => Promise<void>) {
+    const code = String(e?.code || 'unknown').replace('firestore/', '');
+    this.failures.update(list => [...list.slice(-9), { label, code, at: new Date().toISOString() }]);
+    if (this.isTransient(code)) {
+      this.saveError.set('مش قادر أوصل للسحابة دلوقتي — بحاول تاني تلقائي (' + label + ')');
+      this.enqueue(label, run);
+    } else {
+      this.saveError.set('السحابة رفضت الحفظ (' + label + '): ' + this.explain(code));
+    }
+  }
+
+  private isTransient(code: string) {
+    return /unavailable|deadline|network|aborted|internal|resource-exhausted|cancelled/.test(code);
+  }
+
+  private explain(code: string) {
+    if (/permission-denied/.test(code)) return 'الحساب ده مش مسموح له يكتب';
+    if (/unauthenticated/.test(code)) return 'الجلسة انتهت — سجّل دخول تاني';
+    if (/invalid-argument/.test(code)) return 'فيه بيانات مش صحيحة';
+    if (/not-found/.test(code)) return 'المستند مش موجود';
+    return code;
+  }
+
+  private enqueue(label: string, run: () => Promise<void>) {
+    this.retryQueue.push({ label, run, tries: 0 });
+    this.scheduleRetry();
+  }
+
+  private scheduleRetry() {
+    if (this.retryTimer || !this.retryQueue.length) return;
+    const tries = Math.max(...this.retryQueue.map(q => q.tries));
+    const delay = Math.min(30000, 2000 * Math.pow(2, tries));
+    this.retryTimer = setTimeout(() => { this.retryTimer = null; void this.retryNow(); }, delay);
+  }
+
+  /** "إعادة المحاولة" in the banner, and the browser's own online event. */
+  async retryNow() {
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+    const queue = this.retryQueue;
+    this.retryQueue = [];
+    for (const item of queue) {
+      try { await item.run(); }
+      catch (e: any) {
+        const code = String(e?.code || '').replace('firestore/', '');
+        if (this.isTransient(code)) this.retryQueue.push({ ...item, tries: item.tries + 1 });
+        else this.handleFailure(item.label, e, item.run);
+      }
+    }
+    if (!this.retryQueue.length) this.saveError.set('');
+    else this.scheduleRetry();
+  }
+
+  private notePending(col: string, pending: number) {
+    this.pendingPerCol.set(col, pending);
+    let total = 0;
+    this.pendingPerCol.forEach(v => { total += v; });
+    this.unsynced.set(total);
+  }
+
+  private labelFor(col: Col) {
+    const map: Record<string, string> = {
+      clients: 'عميل', quotes: 'عرض سعر', projects: 'مشروع', invoices: 'فاتورة',
+      payments: 'دفعة', tickets: 'تذكرة صيانة', technicians: 'فني',
+    };
+    return map[col] || col;
+  }
 
   private path(col: string) { return `stores/${this.storeId}/${col}`; }
   private meta(docId: string) { return doc(firestore, `stores/${this.storeId}/meta/${docId}`); }
@@ -72,6 +173,7 @@ export class Db {
       onSnapshot(collection(firestore, this.path(c)), snap => {
         const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
         this.state.update(s => ({ ...s, [c]: items }) as AppState);
+        this.notePending(c, snap.docs.filter(d => d.metadata.hasPendingWrites).length);
       });
     });
     onSnapshot(this.meta('company'), snap => {
@@ -121,7 +223,7 @@ export class Db {
     return `${prefix}-${year}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;
   }
   private put(col: Col, item: any) {
-    setDoc(doc(firestore, `${this.path(col)}/${item.id}`), item).catch(e => console.error('save failed', col, e));
+    void this.write(this.labelFor(col), () => setDoc(doc(firestore, `${this.path(col)}/${item.id}`), item));
     this.state.update(s => {
       const arr = (s as any)[col] as any[];
       const exists = arr.some(x => x.id === item.id);
@@ -129,7 +231,7 @@ export class Db {
     });
   }
   private remove(col: Col, id: string) {
-    deleteDoc(doc(firestore, `${this.path(col)}/${id}`)).catch(e => console.error('delete failed', col, e));
+    void this.write('مسح ' + this.labelFor(col), () => deleteDoc(doc(firestore, `${this.path(col)}/${id}`)));
     this.state.update(s => ({ ...s, [col]: ((s as any)[col] as any[]).filter(x => x.id !== id) }) as AppState);
   }
 
@@ -233,7 +335,7 @@ export class Db {
 
   // ---------- settings ----------
   saveCompany(c: Company) {
-    setDoc(this.meta('company'), c).catch(e => console.error(e));
+    void this.write('بيانات الشركة', () => setDoc(this.meta('company'), c));
     this.state.update(s => ({ ...s, company: c }));
   }
   saveTechnician(t: Partial<Technician> & { id?: string }) {
@@ -251,12 +353,12 @@ export class Db {
       ? { ...current, ...u } as AppUser
       : { id: this.id('u'), username: (u.username || '').toLowerCase(), name: u.name || '', role: u.role || 'viewer', password: '' };
     const list = [...this.state().users.filter(x => x.id !== saved.id), saved];
-    setDoc(this.meta('staff'), { list }).catch(e => console.error(e));
+    void this.write('عضو الفريق', () => setDoc(this.meta('staff'), { list }));
     this.state.update(s => ({ ...s, users: list }));
   }
   deleteUser(id: string) {
     const list = this.state().users.filter(u => u.id !== id);
-    setDoc(this.meta('staff'), { list }).catch(e => console.error(e));
+    void this.write('عضو الفريق', () => setDoc(this.meta('staff'), { list }));
     this.state.update(s => ({ ...s, users: list }));
   }
 
@@ -265,13 +367,13 @@ export class Db {
     const batch = writeBatch(firestore);
     COLS.forEach(c => { (seed as any)[c].forEach((item: any) => batch.set(doc(firestore, `${this.path(c)}/${item.id}`), item)); });
     batch.set(this.meta('company'), seed.company);
-    await batch.commit();
+    await this.write('بيانات العرض', () => batch.commit());
   }
 
   async clearData() {
     const batch = writeBatch(firestore);
     COLS.forEach(c => (this.state() as any)[c].forEach((item: any) => batch.delete(doc(firestore, `${this.path(c)}/${item.id}`))));
-    await batch.commit();
+    await this.write('مسح البيانات', () => batch.commit());
     this.state.update(s => ({ ...s, clients: [], quotes: [], projects: [], invoices: [], payments: [], tickets: [] }));
   }
 
