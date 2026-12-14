@@ -226,22 +226,25 @@ export class Db {
   private async nextNumber(prefix: 'Q' | 'P' | 'INV' | 'PAY'): Promise<string> {
     const year = new Date().getFullYear();
     const key = `${prefix}-${year}`;
-    let n = 0;
+    const list: { number?: string }[] = prefix === 'Q' ? this.state().quotes
+      : prefix === 'P' ? this.state().projects
+      : prefix === 'INV' ? this.state().invoices
+      : this.state().payments;
+    const nums = list.map(x => Number((x.number || '').split('-').pop())).filter(v => !isNaN(v)) as number[];
+    const localMax = nums.length ? Math.max(...nums) : 0;
+
+    let counter = 0;
     try {
       await setDoc(this.meta('counters'), { [key]: increment(1) }, { merge: true });
       const snap = await getDoc(this.meta('counters'));
-      n = Number((snap.data() as any)?.[key] || 0);
+      counter = Number((snap.data() as any)?.[key] || 0);
     } catch {
-      n = 0;
+      counter = 0;
     }
-    if (!n) {
-      const list: { number: string }[] = prefix === 'Q' ? this.state().quotes
-        : prefix === 'P' ? this.state().projects
-        : prefix === 'INV' ? this.state().invoices
-        : this.state().payments as { number: string }[];
-      const nums = list.map(x => Number((x.number || '').split('-').pop())).filter(v => !isNaN(v)) as number[];
-      n = (nums.length ? Math.max(...nums) : 0) + 1;
-    }
+    // The counter starts empty on a database that already has documents: it must never
+    // hand out a number that is already printed on a quote or an invoice.
+    const n = Math.max(counter, localMax + 1);
+    if (n > counter) void setDoc(this.meta('counters'), { [key]: n }, { merge: true }).catch(() => undefined);
     return `${prefix}-${year}-${String(n).padStart(3, '0')}`;
   }
 
