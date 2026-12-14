@@ -1,6 +1,6 @@
 import { Injectable, effect, signal } from '@angular/core';
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, setDoc, writeBatch
+  collection, deleteDoc, doc, getDoc, getDocs, increment, onSnapshot, setDoc, writeBatch
 } from 'firebase/firestore';
 import {
   AppState, Client, Company, Invoice, Payment, Project, Quote, Technician, Ticket, AppUser
@@ -9,6 +9,7 @@ import { seedState } from './seed';
 import { firestore, STORE_ID, DEMO_UID } from './firebase';
 
 export interface SaveFailure { label: string; code: string; at: string; }
+export interface RemovedProject { project?: Project; invoices: Invoice[]; payments: Payment[]; tickets: Ticket[]; }
 
 const COLS = ['clients', 'quotes', 'projects', 'invoices', 'payments', 'tickets', 'technicians'] as const;
 type Col = (typeof COLS)[number];
@@ -149,12 +150,6 @@ export class Db {
       if (companySnap.exists()) next.company = companySnap.data() as Company;
       if (staffSnap.exists()) next.users = (staffSnap.data()?.['list'] || []) as AppUser[];
 
-      const empty = COLS.every(c => (next as any)[c].length === 0);
-      if (empty && this.readOnly() === false) {
-        await this.seedToFirestore();
-        return; // snapshots below will pick the seeded data up
-      }
-
       this.state.set(next);
       this.ready.set(true);
       this.subscribe();
@@ -182,6 +177,11 @@ export class Db {
     onSnapshot(this.meta('staff'), snap => {
       if (snap.exists()) this.state.update(s => ({ ...s, users: (snap.data()?.['list'] || []) as AppUser[] }));
     });
+  }
+
+  /** Demo data only ever arrives because someone asked for it in the settings page. */
+  async seedDemo() {
+    await this.seedToFirestore();
   }
 
   private async seedToFirestore() {
@@ -217,10 +217,42 @@ export class Db {
   private id(prefix: string): string {
     return prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   }
-  private nextSeq(list: { number: string }[], prefix: string): string {
+  /**
+   * Quote, project and invoice numbers come from a counter document, not from the
+   * numbers already on screen: two people saving at the same moment used to mint the
+   * same number. Offline the counter cannot be read, so it falls back to the highest
+   * number this device can see, which is the best anyone can do without a server.
+   */
+  private async nextNumber(prefix: 'Q' | 'P' | 'INV'): Promise<string> {
     const year = new Date().getFullYear();
-    const nums = list.map(x => Number((x.number || '').split('-').pop())).filter(n => !isNaN(n)) as number[];
-    return `${prefix}-${year}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;
+    const key = `${prefix}-${year}`;
+    let n = 0;
+    try {
+      await setDoc(this.meta('counters'), { [key]: increment(1) }, { merge: true });
+      const snap = await getDoc(this.meta('counters'));
+      n = Number((snap.data() as any)?.[key] || 0);
+    } catch {
+      n = 0;
+    }
+    if (!n) {
+      const list: { number: string }[] = prefix === 'Q' ? this.state().quotes
+        : prefix === 'P' ? this.state().projects : this.state().invoices;
+      const nums = list.map(x => Number((x.number || '').split('-').pop())).filter(v => !isNaN(v)) as number[];
+      n = (nums.length ? Math.max(...nums) : 0) + 1;
+    }
+    return `${prefix}-${year}-${String(n).padStart(3, '0')}`;
+  }
+
+  /** Money that came from a form: NaN, negatives and blanks are not amounts. */
+  static amount(v: any): number {
+    const n = Number(v);
+    return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+  }
+
+  static isDate(v: string): boolean {
+    if (!v) return false;
+    const d = new Date(v + 'T00:00:00');
+    return !isNaN(d.getTime()) && /^\d{4}-\d{2}-\d{2}$/.test(v);
   }
   private put(col: Col, item: any) {
     void this.write(this.labelFor(col), () => setDoc(doc(firestore, `${this.path(col)}/${item.id}`), item));
@@ -250,9 +282,9 @@ export class Db {
   deleteClient(id: string) { this.remove('clients', id); }
 
   // ---------- quotes ----------
-  newQuote(clientId = ''): Quote {
+  async newQuote(clientId = ''): Promise<Quote> {
     return {
-      id: this.id('q'), number: this.nextSeq(this.state().quotes, 'Q'), clientId,
+      id: this.id('q'), number: await this.nextNumber('Q'), clientId,
       date: new Date().toISOString().slice(0, 10), validUntil: '', items: [],
       discount: 0, status: 'draft', notes: '', createdAt: new Date().toISOString().slice(0, 10),
     };
@@ -265,10 +297,10 @@ export class Db {
   deleteQuote(id: string) { this.remove('quotes', id); }
 
   // ---------- projects ----------
-  convertQuote(q: Quote, warrantyMonths = 12, technicianId = ''): Project {
+  async convertQuote(q: Quote, warrantyMonths = 12, technicianId = ''): Promise<Project> {
     const client = this.state().clients.find(c => c.id === q.clientId);
     const project: Project = {
-      id: this.id('p'), number: this.nextSeq(this.state().projects, 'P'), clientId: q.clientId, quoteId: q.id,
+      id: this.id('p'), number: await this.nextNumber('P'), clientId: q.clientId, quoteId: q.id,
       title: 'مشروع ' + (client?.name || q.number),
       value: q.items.reduce((t, i) => t + i.qty * i.price, 0) - (q.discount || 0),
       status: 'new', installDate: '', technicianId, siteNotes: '', warrantyMonths,
@@ -279,9 +311,9 @@ export class Db {
     return project;
   }
   saveProject(p: Project) { this.put('projects', p); }
-  addProject(p: Partial<Project> & { clientId: string; title: string; value: number }): Project {
+  async addProject(p: Partial<Project> & { clientId: string; title: string; value: number }): Promise<Project> {
     const project: Project = {
-      id: this.id('p'), number: this.nextSeq(this.state().projects, 'P'), clientId: p.clientId, quoteId: p.quoteId || '',
+      id: this.id('p'), number: await this.nextNumber('P'), clientId: p.clientId, quoteId: p.quoteId || '',
       title: p.title, value: p.value, status: p.status || 'new', installDate: p.installDate || '',
       technicianId: p.technicianId || '', siteNotes: p.siteNotes || '', warrantyMonths: p.warrantyMonths ?? 12,
       createdAt: new Date().toISOString().slice(0, 10),
@@ -289,18 +321,34 @@ export class Db {
     this.put('projects', project);
     return project;
   }
-  deleteProject(id: string) {
-    this.remove('projects', id);
-    this.state().invoices.filter(i => i.projectId === id).forEach(i => this.remove('invoices', i.id));
-    this.state().payments.filter(p => p.projectId === id).forEach(p => this.remove('payments', p.id));
-    this.state().tickets.filter(t => t.projectId === id).forEach(t => this.remove('tickets', t.id));
+  /**
+   * Deleting a project takes its invoices, payments and tickets with it. The removed
+   * documents come back so the page can offer one undo instead of a one-way door.
+   */
+  deleteProject(id: string): RemovedProject {
+    const project = this.state().projects.find(p => p.id === id);
+    const invoices = this.state().invoices.filter(i => i.projectId === id);
+    const payments = this.state().payments.filter(p => p.projectId === id);
+    const tickets = this.state().tickets.filter(t => t.projectId === id);
+    if (project) this.remove('projects', id);
+    invoices.forEach(i => this.remove('invoices', i.id));
+    payments.forEach(p => this.remove('payments', p.id));
+    tickets.forEach(t => this.remove('tickets', t.id));
+    return { project, invoices, payments, tickets };
+  }
+
+  undoDeleteProject(bundle: RemovedProject) {
+    if (bundle.project) this.put('projects', bundle.project);
+    bundle.invoices.forEach(i => this.put('invoices', i));
+    bundle.payments.forEach(p => this.put('payments', p));
+    bundle.tickets.forEach(t => this.put('tickets', t));
   }
 
   // ---------- invoices & payments ----------
-  addInvoice(projectId: string, amount: number, note = '', date = ''): Invoice {
+  async addInvoice(projectId: string, amount: number, note = '', date = ''): Promise<Invoice> {
     const project = this.state().projects.find(p => p.id === projectId);
     const inv: Invoice = {
-      id: this.id('inv'), number: this.nextSeq(this.state().invoices, 'INV'), projectId,
+      id: this.id('inv'), number: await this.nextNumber('INV'), projectId,
       clientId: project?.clientId || '', date: date || new Date().toISOString().slice(0, 10), amount, note,
     };
     this.put('invoices', inv);

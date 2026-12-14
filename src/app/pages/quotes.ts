@@ -71,5 +71,5 @@ export class QuotesPage {
     const list = [...this.db.state().quotes].sort((a, b) => b.date.localeCompare(a.date));
     return s === 'all' ? list : list.filter(q => q.status === s);
   });
-  accept(q: any) { this.db.convertQuote(q); }
+  async accept(q: any) { await this.db.convertQuote(q); }
 }

@@ -29,6 +29,10 @@ import { quoteSubtotal, quoteTotal } from '../core/calc';
         </div>
       </div>
 
+      @if (msg()) {
+        <div class="alert alert-warn" style="margin-bottom:12px">{{ msg() }}</div>
+      }
+
       <div class="grid grid-2 split" style="align-items:start">
         <div class="card">
           <div class="card-head"><h3>بنود العرض</h3>
@@ -120,11 +124,21 @@ export class QuoteEditorPage {
   readonly label = (s: any) => (QUOTE_LABEL as any)[s] || s;
 
   private id = this.route.snapshot.paramMap.get('id') || '';
-  private draft: Quote = this.id && this.id !== 'new'
-    ? JSON.parse(JSON.stringify(this.db.state().quotes.find(q => q.id === this.id) || this.db.newQuote()))
-    : this.db.newQuote();
 
-  readonly quote = signal<Quote | null>(this.draft);
+  readonly quote = signal<Quote | null>(null);
+  readonly msg = signal('');
+
+  constructor() { void this.init(); }
+
+  /** A new quote takes its number from the counter document, so this waits for it. */
+  private async init() {
+    if (this.id && this.id !== 'new') {
+      const found = this.db.state().quotes.find(q => q.id === this.id);
+      this.quote.set(found ? JSON.parse(JSON.stringify(found)) as Quote : null);
+    } else {
+      this.quote.set(await this.db.newQuote());
+    }
+  }
   readonly subtotal = computed(() => quoteSubtotal(this.quote() as Quote));
   readonly total = computed(() => quoteTotal(this.quote() as Quote));
 
@@ -142,9 +156,26 @@ export class QuoteEditorPage {
     const items = q.items.map((it, x) => (x === i ? { ...it, kind } : it));
     this.quote.set({ ...q, items });
   }
+  /** Every field a person types is checked before it is stored. */
+  private problem(q: Quote): string {
+    if (!q.clientId) return 'اختر العميل الأول';
+    if (q.date && !Db.isDate(q.date)) return 'تاريخ العرض مش صحيح';
+    if (q.validUntil && !Db.isDate(q.validUntil)) return 'تاريخ انتهاء العرض مش صحيح';
+    if (q.validUntil && q.date && q.validUntil < q.date) return 'تاريخ الانتهاء قبل تاريخ العرض';
+    for (const it of q.items) {
+      if (!(Number(it.qty) > 0)) return 'كل بند لازم كمية أكبر من صفر';
+      if (!(Number(it.price) >= 0)) return 'سعر البند مش ممكن يكون سالب';
+    }
+    if (!(Number(q.discount) >= 0)) return 'الخصم مش ممكن يكون سالب';
+    if (Number(q.discount) > quoteSubtotal(q)) return 'الخصم أكبر من إجمالي البنود';
+    return '';
+  }
+
   save() {
     const q = this.quote(); if (!q) return;
-    if (!q.clientId) { alert('اختر العميل الأول'); return; }
+    const problem = this.problem(q);
+    if (problem) { this.msg.set(problem); return; }
+    this.msg.set('');
     if (!q.validUntil) q.validUntil = addDays(q.date || today(), 14);
     this.db.saveQuote(q);
     if (!this.id || this.id === 'new') this.router.navigate(['/quotes', q.id]);
@@ -159,11 +190,11 @@ export class QuoteEditorPage {
     this.quote.set({ ...q, status: s });
     this.save();
   }
-  accept() {
+  async accept() {
     const q = this.quote(); if (!q) return;
-    if (!q.clientId) { alert('اختر العميل الأول'); return; }
+    if (!q.clientId) { this.msg.set('اختر العميل الأول'); return; }
     this.db.saveQuote({ ...q, status: 'accepted' });
-    const p = this.db.convertQuote({ ...q, status: 'accepted' });
+    const p = await this.db.convertQuote({ ...q, status: 'accepted' });
     this.router.navigate(['/projects', p.id]);
   }
 }

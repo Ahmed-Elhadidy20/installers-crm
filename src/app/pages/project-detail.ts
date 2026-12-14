@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Db } from '../core/db';
+import { Db, RemovedProject } from '../core/db';
 import { Auth } from '../core/auth';
 import { Icon } from '../ui/icon';
 import { fmtDate, money, today } from '../core/fmt';
@@ -25,9 +25,18 @@ import { invoicePaid, projectPaid, projectRemaining, warrantyDays, warrantyEnd }
             @for (s of statuses; track s) {
               <button class="btn btn-sm" [disabled]="project.status === s" (click)="setStatus(s)">{{ label(s) }}</button>
             }
+            <button class="btn btn-sm btn-danger" (click)="removeProject()"><app-icon name="trash" /> حذف</button>
           }
         </div>
       </div>
+
+      @if (msg()) { <div class="alert alert-warn" style="margin-bottom:12px">{{ msg() }}</div> }
+      @if (undo(); as u) {
+        <div class="alert alert-info" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <span style="flex:1">اتمسح «{{ u.title }}» مع {{ u.count }} مستند تابع.</span>
+          <button class="btn btn-sm" (click)="undoDelete()">تراجع</button>
+        </div>
+      }
 
       <div class="grid grid-4">
         <div class="kpi"><div class="label">قيمة العقد</div><div class="value">{{ money(project.value) }}</div></div>
@@ -127,6 +136,9 @@ export class ProjectDetailPage {
   readonly invoices = computed(() => this.db.state().invoices.filter(i => i.projectId === this.id));
   readonly tickets = computed(() => this.db.state().tickets.filter(t => t.projectId === this.id));
   readonly showInv = signal(false);
+  readonly msg = signal('');
+  readonly undo = signal<{ title: string; count: number } | null>(null);
+  private removed: RemovedProject | null = null;
   invAmount = 0; invNote = '';
   payInvoice = ''; payAmount = 0; payMethod: 'cash' | 'bank' | 'wallet' = 'cash';
   readonly unpaid = computed(() => this.invoices().filter(i => invoicePaid(this.db.state(), i.id) < i.amount));
@@ -136,15 +148,45 @@ export class ProjectDetailPage {
   invPaid(id: string) { return invoicePaid(this.db.state(), id); }
   setStatus(s: ProjectStatus) { const p = this.p(); if (p) { this.db.saveProject({ ...p, status: s }); this.edit = { ...p, status: s }; } }
   save() { const p = this.p(); if (p) this.db.saveProject({ ...p, ...this.edit } as Project); }
-  addInvoice() {
-    if (!this.invAmount) return;
-    this.db.addInvoice(this.id, this.invAmount, this.invNote);
+  async addInvoice() {
+    const amount = Db.amount(this.invAmount);
+    if (!amount) { this.msg.set('اكتب مبلغ فاتورة أكبر من صفر'); return; }
+    this.msg.set('');
+    await this.db.addInvoice(this.id, amount, this.invNote);
     this.invAmount = 0; this.invNote = ''; this.showInv.set(false);
   }
-  addPayment() {
+
+  async addPayment() {
     const inv = this.payInvoice || this.unpaid()[0]?.id;
-    if (!inv || !this.payAmount) return;
-    this.db.addPayment(inv, this.payAmount, this.payMethod);
+    if (!inv) { this.msg.set('مفيش فاتورة مفتوحة تسجل عليها'); return; }
+    const amount = Db.amount(this.payAmount);
+    if (!amount) { this.msg.set('اكتب مبلغ دفعة أكبر من صفر'); return; }
+    const invoice = this.db.state().invoices.find(i => i.id === inv);
+    const left = invoice ? invoice.amount - this.invPaid(inv) : 0;
+    if (amount > left) { this.msg.set('المبلغ أكبر من المتبقي على الفاتورة (' + money(left) + ')'); return; }
+    this.msg.set('');
+    await this.db.addPayment(inv, amount, this.payMethod);
     this.payAmount = 0;
+  }
+
+  /** Deleting takes the invoices, payments and tickets with it, so it says so first and can be undone. */
+  removeProject() {
+    const project = this.p();
+    if (!project) return;
+    const invoices = this.db.state().invoices.filter(i => i.projectId === this.id).length;
+    const payments = this.db.state().payments.filter(p => p.projectId === this.id).length;
+    const tickets = this.db.state().tickets.filter(t => t.projectId === this.id).length;
+    const detail = [invoices ? invoices + ' فاتورة' : '', payments ? payments + ' دفعة' : '', tickets ? tickets + ' تذكرة صيانة' : '']
+      .filter(Boolean).join(' و');
+    const text = 'حذف ' + project.title + (detail ? '؟ هيتمسح معاه ' + detail : '') + '.';
+    if (!confirm(text)) return;
+    this.removed = this.db.deleteProject(this.id);
+    this.undo.set({ title: project.title, count: invoices + payments + tickets });
+  }
+
+  undoDelete() {
+    if (this.removed) this.db.undoDeleteProject(this.removed);
+    this.removed = null;
+    this.undo.set(null);
   }
 }
