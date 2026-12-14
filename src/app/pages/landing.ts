@@ -18,6 +18,7 @@ import { LoginPage } from './login';
           </div>
           <nav>
             <a href="#features">النظام بيعمل إيه</a>
+            <a href="#video">فيديو</a>
             <a href="#screens">شاشات</a>
             <a href="#pricing">الأسعار</a>
           </nav>
@@ -80,6 +81,22 @@ import { LoginPage } from './login';
               <li><span>{{ $index + 1 }}</span>{{ s }}</li>
             }
           </ol>
+        </div>
+      </section>
+
+      <section class="section video-sec" id="video">
+        <div class="wrap">
+          <header class="sec-head">
+            <span class="eyebrow">النظام في ٤٥ ثانية</span>
+            <h2>شوف النظام شغال قبل ما تكلّمنا</h2>
+            <p>جولة سريعة على الشاشات الأساسية: من لوحة التحكم لحد الضمان والتقارير.</p>
+          </header>
+          <figure class="player">
+            <video controls preload="metadata" playsinline poster="img/landing/dashboard.jpg">
+              <source src="video/installers-demo.mp4" type="video/mp4" />
+              متصفحك مش بيدعم الفيديو — تقدر تشوف اللقطات تحت.
+            </video>
+          </figure>
         </div>
       </section>
 
@@ -211,6 +228,10 @@ import { LoginPage } from './login';
       .steps { list-style: none; display: flex; flex-wrap: wrap; gap: 10px 8px; margin: 0; padding: 0; }
       .steps li { display: flex; align-items: center; gap: 8px; color: #e2e8f0; font-size: 13.5px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.09); border-radius: 999px; padding: 7px 14px; }
       .steps li span { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #201400; display: grid; place-items: center; font-size: 11px; font-weight: 800; }
+
+      .player { margin: 0; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); background: #0b1220; }
+      .player video { display: block; width: 100%; height: auto; }
+      .video-sec { padding-top: 8px; }
 
       .shots { display: grid; gap: 14px; }
       .shots figure { margin: 0; background: #fff; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
