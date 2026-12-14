@@ -260,3 +260,8 @@ table.tbl .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .print-sheet { box-shadow: none; border: 0; border-radius: 0; }
   @page { size: A4; margin: 12mm; }
 }
+
+/* ---------- landing: embedded login card ---------- */
+app-landing .login-page { min-height: 0; padding: 0; background: transparent; }
+app-landing .login-card { width: 100%; border: 1px solid var(--line); box-shadow: var(--shadow); }
+app-landing .demo-box .cred { flex-wrap: wrap; }

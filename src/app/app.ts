@@ -4,16 +4,16 @@ import { filter } from 'rxjs';
 import { Auth } from './core/auth';
 import { Db } from './core/db';
 import { Icon } from './ui/icon';
-import { LoginPage } from './pages/login';
+import { LandingPage } from './pages/landing';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, LoginPage],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, LandingPage],
   template: `
     @if (auth.initializing()) {
       <div class="login-page"><div class="muted" style="color:#94a3b8">بيفتح…</div></div>
     } @else if (!auth.isLoggedIn()) {
-      <app-login />
+      <app-landing />
     } @else {
       <div class="shell">
         @if (menuOpen()) { <div class="scrim" (click)="menuOpen.set(false)"></div> }
