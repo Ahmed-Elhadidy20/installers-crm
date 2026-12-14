@@ -88,6 +88,7 @@ import { invoicePaid, projectPaid, projectRemaining, warrantyDays, warrantyEnd }
                     {{ invPaid(inv.id) >= inv.amount ? 'مدفوعة' : 'متبقي ' + money(inv.amount - invPaid(inv.id)) }}
                   </div>
                 </div>
+                <a class="btn btn-sm" [routerLink]="['/invoices', inv.id, 'print']" title="طباعة الفاتورة"><app-icon name="printer" /></a>
               </div>
             } @empty { <div class="empty">مفيش فواتير</div> }
           </div>

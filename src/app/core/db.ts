@@ -223,7 +223,7 @@ export class Db {
    * same number. Offline the counter cannot be read, so it falls back to the highest
    * number this device can see, which is the best anyone can do without a server.
    */
-  private async nextNumber(prefix: 'Q' | 'P' | 'INV'): Promise<string> {
+  private async nextNumber(prefix: 'Q' | 'P' | 'INV' | 'PAY'): Promise<string> {
     const year = new Date().getFullYear();
     const key = `${prefix}-${year}`;
     let n = 0;
@@ -236,7 +236,9 @@ export class Db {
     }
     if (!n) {
       const list: { number: string }[] = prefix === 'Q' ? this.state().quotes
-        : prefix === 'P' ? this.state().projects : this.state().invoices;
+        : prefix === 'P' ? this.state().projects
+        : prefix === 'INV' ? this.state().invoices
+        : this.state().payments as { number: string }[];
       const nums = list.map(x => Number((x.number || '').split('-').pop())).filter(v => !isNaN(v)) as number[];
       n = (nums.length ? Math.max(...nums) : 0) + 1;
     }
@@ -354,11 +356,11 @@ export class Db {
     this.put('invoices', inv);
     return inv;
   }
-  addPayment(invoiceId: string, amount: number, method: Payment['method'], note = '', date = ''): Payment {
+  async addPayment(invoiceId: string, amount: number, method: Payment['method'], note = '', date = ''): Promise<Payment> {
     const inv = this.state().invoices.find(i => i.id === invoiceId);
     const pay: Payment = {
-      id: this.id('pay'), invoiceId, projectId: inv?.projectId || '', date: date || new Date().toISOString().slice(0, 10),
-      amount, method, note,
+      id: this.id('pay'), number: await this.nextNumber('PAY'), invoiceId, projectId: inv?.projectId || '',
+      date: date || new Date().toISOString().slice(0, 10), amount, method, note,
     };
     this.put('payments', pay);
     return pay;

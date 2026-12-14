@@ -24,7 +24,7 @@ export interface Invoice {
   date: string; amount: number; note: string;
 }
 export interface Payment {
-  id: string; invoiceId: string; projectId: string; date: string;
+  id: string; number?: string; invoiceId: string; projectId: string; date: string;
   amount: number; method: PayMethod; note: string;
 }
 export interface Ticket {
@@ -33,7 +33,13 @@ export interface Ticket {
 }
 export interface Technician { id: string; name: string; phone: string; }
 export interface AppUser { id: string; username: string; password: string; name: string; role: Role; }
-export interface Company { name: string; phone: string; address: string; taxId: string; tagline: string; }
+export interface Company {
+  name: string; phone: string; address: string; taxId: string; tagline: string;
+  /** Data URL of the logo printed on invoices and receipts. */
+  logo?: string;
+  /** VAT percentage already included in invoice amounts. 0 hides the tax line. */
+  taxRate?: number;
+}
 
 export interface AppState {
   clients: Client[];

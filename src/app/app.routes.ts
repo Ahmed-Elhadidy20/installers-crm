@@ -14,6 +14,8 @@ export const routes: Routes = [
   { path: 'schedule', loadComponent: () => import('./pages/schedule').then(m => m.SchedulePage) },
   { path: 'warranty', loadComponent: () => import('./pages/warranty').then(m => m.WarrantyPage) },
   { path: 'invoices', loadComponent: () => import('./pages/invoices').then(m => m.InvoicesPage) },
+  { path: 'invoices/:id/print', loadComponent: () => import('./pages/invoice-print').then(m => m.InvoicePrintPage) },
+  { path: 'payments/:id/print', loadComponent: () => import('./pages/payment-print').then(m => m.PaymentPrintPage) },
   { path: 'reports', loadComponent: () => import('./pages/reports').then(m => m.ReportsPage) },
   { path: 'settings', loadComponent: () => import('./pages/settings').then(m => m.SettingsPage) },
   { path: '**', redirectTo: 'dashboard' },

@@ -21,7 +21,7 @@ import { METHOD_LABEL } from '../core/models';
     <div class="card mt-3">
       <div class="table-wrap">
         <table class="tbl">
-          <thead><tr><th>الفاتورة</th><th>العميل</th><th class="hide-xs">المشروع</th><th class="hide-xs">التاريخ</th><th>المبلغ</th><th>المدفوع</th><th>الحالة</th></tr></thead>
+          <thead><tr><th>الفاتورة</th><th>العميل</th><th class="hide-xs">المشروع</th><th class="hide-xs">التاريخ</th><th>المبلغ</th><th>المدفوع</th><th>الحالة</th><th></th></tr></thead>
           <tbody>
             @for (i of rows(); track i.id) {
               <tr>
@@ -32,6 +32,7 @@ import { METHOD_LABEL } from '../core/models';
                 <td class="num">{{ money(i.amount) }}</td>
                 <td class="num">{{ money(paid(i.id)) }}</td>
                 <td><span class="chip chip-{{ paid(i.id) >= i.amount ? 'accepted' : 'scheduled' }}">{{ paid(i.id) >= i.amount ? 'مدفوعة' : 'جزئي' }}</span></td>
+                <td><a class="btn btn-sm" [routerLink]="['/invoices', i.id, 'print']" title="طباعة الفاتورة"><app-icon name="printer" /></a></td>
               </tr>
             } @empty { <tr><td colspan="7"><div class="empty">مفيش فواتير</div></td></tr> }
           </tbody>
@@ -47,6 +48,7 @@ import { METHOD_LABEL } from '../core/models';
             <div class="ic" style="background:var(--success-soft);color:var(--success)"><app-icon name="money" /></div>
             <div class="t"><b>{{ name(projectClient(p.projectId)) }}</b><span>{{ fmtDate(p.date) }} • {{ method(p.method) }} • {{ p.note || 'دفعة' }}</span></div>
             <div class="end small" style="font-weight:700;color:var(--success)">{{ money(p.amount) }}</div>
+            <a class="btn btn-sm" [routerLink]="['/payments', p.id, 'print']" title="طباعة إيصال الدفعة"><app-icon name="printer" /></a>
           </div>
         }
       </div>

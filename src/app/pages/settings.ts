@@ -21,6 +21,20 @@ import { Company, AppUser } from '../core/models';
           <div class="field"><label>السجل الضريبي</label><input class="input" [(ngModel)]="company.taxId" [disabled]="!auth.canWrite()" /></div>
         </div>
         <div class="field"><label>العنوان</label><input class="input" [(ngModel)]="company.address" [disabled]="!auth.canWrite()" /></div>
+        <div class="grid grid-2">
+          <div class="field"><label>ضريبة القيمة المضافة % (0 = مفيش)</label>
+            <input class="input" type="number" min="0" max="100" [(ngModel)]="company.taxRate" [disabled]="!auth.canWrite()" placeholder="14" />
+          </div>
+          <div class="field"><label>لوجو الشركة (بيطبع على الفواتير)</label>
+            <input class="input" type="file" accept="image/*" (change)="onLogo($event)" [disabled]="!auth.canWrite()" />
+          </div>
+        </div>
+        @if (company.logo) {
+          <div class="row" style="gap:10px;align-items:center">
+            <img [src]="company.logo" alt="لوجو الشركة" style="height:52px;width:auto;object-fit:contain;border:1px solid var(--line);border-radius:8px;padding:4px;background:#fff" />
+            @if (auth.canWrite()) { <button class="btn btn-sm btn-danger" (click)="removeLogo()">شيل اللوجو</button> }
+          </div>
+        }
         @if (auth.canWrite()) { <button class="btn btn-primary" (click)="saveCompany()">حفظ</button> }
       </div>
 
@@ -97,7 +111,49 @@ export class SettingsPage {
   newUser: Partial<AppUser> = { role: 'viewer' };
   readonly msg = signal('');
 
-  saveCompany() { this.db.saveCompany(this.company); this.msg.set('اتحفظت بيانات الشركة'); }
+  saveCompany() {
+    this.company.taxRate = Math.max(0, Math.min(100, Number(this.company.taxRate) || 0));
+    this.db.saveCompany(this.company);
+    this.msg.set('اتحفظت بيانات الشركة');
+  }
+
+  /** The logo is stored in the company document, so it is shrunk before it goes up. */
+  async onLogo(ev: Event) {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { this.msg.set('الملف لازم يكون صورة'); return; }
+    if (file.size > 4 * 1024 * 1024) { this.msg.set('الصورة كبيرة — اختار صورة أصغر من 4 ميجا'); return; }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result));
+      fr.onerror = () => reject(new Error('read failed'));
+      fr.readAsDataURL(file);
+    }).catch(() => '');
+    if (!dataUrl) { this.msg.set('مش قادر أقرأ الصورة'); return; }
+    this.company.logo = await this.shrink(dataUrl, 320);
+    this.msg.set('اللوجو اتجهز — اضغط حفظ');
+  }
+
+  private shrink(dataUrl: string, max: number): Promise<string> {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, max / (img.width || max));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { resolve(dataUrl); return; }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
+  removeLogo() { this.company.logo = ''; this.msg.set('اللوجو اتشال — اضغط حفظ'); }
   addTech() {
     if (!this.techName.trim()) return;
     this.db.saveTechnician({ name: this.techName, phone: this.techPhone });
