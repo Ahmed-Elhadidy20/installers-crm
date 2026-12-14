@@ -1,27 +1,32 @@
 rules_version = '2';
+
+// Who may read and write is decided by the store document's `members` map, never by
+// UIDs written into this file. Handing the system to a client means creating their own
+// Firebase project and putting their UID in `members` as 'admin' — this file does not
+// change, and removing the demo account is deleting one key from that map.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isAdmin() {
-      return request.auth != null && (
-        request.auth.uid == 'IRKtQdh8PuUD94oqDlbhEUzGPhy1' ||
-        request.auth.uid == 'wLprvPMZsHgfIuP2k7LzUDHe8xl2'
-      );
+
+    function myRole(sid) {
+      return exists(/databases/$(database)/documents/stores/$(sid))
+        ? get(/databases/$(database)/documents/stores/$(sid)).data.members.get(request.auth.uid, '')
+        : '';
     }
     function isMember(sid) {
-      return request.auth != null && (
-        isAdmin() ||
-        request.auth.uid == 'ALlupQAylENbsWTfCKVSnQS62oo2' ||
-        (exists(/databases/$(database)/documents/stores/$(sid)) &&
-         get(/databases/$(database)/documents/stores/$(sid)).data.members[request.auth.uid] != null)
-      );
+      return request.auth != null && myRole(sid) in ['admin', 'tech', 'viewer'];
     }
+    function isAdmin(sid) {
+      return request.auth != null && myRole(sid) == 'admin';
+    }
+
     match /stores/{sid} {
       allow read: if isMember(sid);
-      allow write: if isAdmin();
+      allow write: if isAdmin(sid);
     }
+
     match /stores/{sid}/{col}/{docId} {
       allow read: if isMember(sid);
-      allow write: if isAdmin();
+      allow write: if isAdmin(sid);
     }
   }
 }
