@@ -79,8 +79,6 @@ import { LandingPage } from './pages/landing';
             <div class="spacer"></div>
             @if (auth.isAdmin()) {
               <a class="btn btn-primary btn-sm" routerLink="/quotes/new"><app-icon name="plus" /> عرض سعر جديد</a>
-            } @else {
-              <span class="chip chip-draft">وضع العرض — قراءة فقط</span>
             }
           </header>
           <main class="content">

@@ -41,11 +41,8 @@ import { clientName, techName } from '../core/calc';
                 <div class="end" style="display:flex;align-items:center;gap:8px">
                   <span class="pill-soft hide-xs">{{ techName(p.technicianId) }}</span>
                   @if (auth.canWrite()) {
-                    <select class="select" style="width:auto;padding:6px 8px;font-size:12.5px" [ngModel]="p.status" (ngModelChange)="setStatus(p, $event)">
-                      <option value="scheduled">مجدول</option>
-                      <option value="in_progress">جاري</option>
-                      <option value="done">خلص</option>
-                    </select>
+                    <input class="input" style="width:120px;padding:6px 8px;font-size:12.5px" [ngModel]="label(p.status)" (ngModelChange)="setStatusText(p, $event)" list="dl-pstatus" placeholder="الحالة" />
+                    <datalist id="dl-pstatus"><option value="مجدول"></option><option value="جاري"></option><option value="خلص"></option></datalist>
                   } @else {
                     <span class="chip chip-{{ p.status === 'in_progress' ? 'progress' : p.status }}">{{ label(p.status) }}</span>
                   }
@@ -82,5 +79,12 @@ export class SchedulePage {
     if (n === 0) return 'النهاردة'; if (n === 1) return 'بكرة'; if (n < 0) return 'فات';
     return `بعد ${n} يوم`;
   }
+  setStatusText(p: any, text: string) {
+    const t = (text || '').trim();
+    const statuses: ProjectStatus[] = ['scheduled', 'in_progress', 'done'];
+    const hit = statuses.find(s => this.label(s) === t) || statuses.find(s => t && this.label(s).includes(t));
+    if (hit) this.setStatus(p, hit);
+  }
+
   setStatus(p: any, s: ProjectStatus) { this.db.saveProject({ ...p, status: s }); }
 }

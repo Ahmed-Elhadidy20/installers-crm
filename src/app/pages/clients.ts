@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Db } from '../core/db';
+import { ClientSource } from '../core/models';
 import { Auth } from '../core/auth';
 import { Icon } from '../ui/icon';
 import { Client, SOURCE_LABEL } from '../core/models';
@@ -71,10 +72,10 @@ import { clientPaid, clientRemaining, clientTotal } from '../core/calc';
             <div class="grid grid-2">
               <div class="field"><label>التليفون</label><input class="input" [(ngModel)]="form.phone" dir="ltr" placeholder="01000000000" /></div>
               <div class="field"><label>مصدر العميل</label>
-                <select class="select" [(ngModel)]="form.source">
-                  <option value="whatsapp">واتساب</option><option value="referral">توصية</option>
-                  <option value="facebook">فيسبوك</option><option value="walkin">زيارة للمقر</option><option value="other">أخرى</option>
-                </select>
+                <input class="input" [ngModel]="sourceLabel(form.source)" (ngModelChange)="setSourceText($event)" list="dl-source" placeholder="واتساب / توصية / فيسبوك / زيارة" />
+                <datalist id="dl-source">
+                  @for (s of sources; track s) { <option [value]="sourceLabel(s)"></option> }
+                </datalist>
               </div>
             </div>
             <div class="field"><label>العنوان</label><input class="input" [(ngModel)]="form.address" placeholder="المدينة، الشارع، علامة مميزة" /></div>
@@ -90,6 +91,14 @@ import { clientPaid, clientRemaining, clientTotal } from '../core/calc';
   `,
 })
 export class ClientsPage {
+  readonly sources: ClientSource[] = ['whatsapp', 'referral', 'facebook', 'walkin', 'other'];
+  /** The source is typed, not picked from a list; anything unrecognised is "أخرى". */
+  setSourceText(text: string) {
+    const t = (text || '').trim();
+    const hit = this.sources.find(s => this.sourceLabel(s) === t)
+      || this.sources.find(s => t && (this.sourceLabel(s).includes(t) || s.includes(t.toLowerCase())));
+    this.form.source = (hit || 'other') as ClientSource;
+  }
   readonly db = inject(Db);
   readonly auth = inject(Auth);
   readonly money = money;

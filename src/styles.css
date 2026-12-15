@@ -21,6 +21,14 @@
   --sidebar: 252px;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
+/* Nothing on these screens is meant to be selected and dragged around: a stray
+   long-press on a phone used to paint half the page blue. Inputs keep normal
+   behaviour, and a printed sheet can still be copied out. */
+html, body, .shell, .landing, .modal, .card, .list, .tbl, .kpi, .chip, .btn {
+  -webkit-user-select: none; -moz-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+}
+input, textarea, .select, .print-sheet, .print-sheet * { -webkit-user-select: text; -moz-user-select: text; user-select: text; }
 html, body { min-height: 100%; }
 body {
   font-family: Cairo, 'Segoe UI', Tahoma, Arial, sans-serif;

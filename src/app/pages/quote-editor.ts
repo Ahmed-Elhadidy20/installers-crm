@@ -45,9 +45,7 @@ import { quoteSubtotal, quoteTotal } from '../core/calc';
                 @for (i of q.items; track i.id; let idx = $index) {
                   <tr>
                     <td class="field" data-label="النوع">
-                      <select class="select" [ngModel]="i.kind" (ngModelChange)="setKind(idx, $event)" [disabled]="!auth.canWrite()">
-                        @for (k of kinds; track k) { <option [value]="k">{{ kindLabel(k) }}</option> }
-                      </select>
+                      <input class="input" [ngModel]="kindLabel(i.kind)" (ngModelChange)="setKindText(idx, $event)" list="dl-kind" [disabled]="!auth.canWrite()" placeholder="اكتب نوع البند" />
                     </td>
                     <td class="field" data-label="البيان"><input class="input" [(ngModel)]="i.name" [disabled]="!auth.canWrite()" placeholder="وصف البند" /></td>
                     <td class="field" data-label="الكمية"><input class="input" type="number" min="1" [(ngModel)]="i.qty" [disabled]="!auth.canWrite()" /></td>
@@ -83,10 +81,10 @@ import { quoteSubtotal, quoteTotal } from '../core/calc';
           <div class="card card-pad stack">
             <h3>بيانات العرض</h3>
             <div class="field"><label>العميل</label>
-              <select class="select" [(ngModel)]="q.clientId" [disabled]="!auth.canWrite()">
-                <option value="">اختر العميل</option>
-                @for (c of db.state().clients; track c.id) { <option [value]="c.id">{{ c.name }}</option> }
-              </select>
+              <input class="input" [ngModel]="clientName(q.clientId)" (ngModelChange)="setClientText($event)" list="dl-client" [disabled]="!auth.canWrite()" placeholder="اكتب اسم العميل" />
+              <datalist id="dl-client">
+                @for (c of db.state().clients; track c.id) { <option [value]="c.name"></option> }
+              </datalist>
             </div>
             <div class="grid grid-2">
               <div class="field"><label>التاريخ</label><input class="input" type="date" [(ngModel)]="q.date" [disabled]="!auth.canWrite()" /></div>
@@ -141,6 +139,27 @@ export class QuoteEditorPage {
   }
   readonly subtotal = computed(() => quoteSubtotal(this.quote() as Quote));
   readonly total = computed(() => quoteTotal(this.quote() as Quote));
+
+  clientName(id: string) { return this.db.state().clients.find(c => c.id === id)?.name || ''; }
+
+  /** Typing a client name picks the client; an unknown name clears the choice. */
+  setClientText(text: string) {
+    const q = this.quote(); if (!q) return;
+    const t = (text || '').trim();
+    const hit = this.db.state().clients.find(c => c.name === t)
+      || this.db.state().clients.find(c => t && c.name.includes(t));
+    this.quote.set({ ...q, clientId: hit ? hit.id : '' });
+  }
+
+  /** The item kind is typed too, with the known kinds offered as suggestions. */
+  setKindText(i: number, text: string) {
+    const q = this.quote(); if (!q) return;
+    const t = (text || '').trim();
+    const hit = this.kinds.find(k => this.kindLabel(k) === t)
+      || this.kinds.find(k => t && this.kindLabel(k).includes(t));
+    const items = q.items.map((it, x) => (x === i ? { ...it, kind: (hit || 'other') as ItemKind } : it));
+    this.quote.set({ ...q, items });
+  }
 
   addItem() {
     const q = this.quote(); if (!q) return;

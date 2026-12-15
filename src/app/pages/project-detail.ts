@@ -5,7 +5,7 @@ import { Db, RemovedProject } from '../core/db';
 import { Auth } from '../core/auth';
 import { Icon } from '../ui/icon';
 import { fmtDate, money, today } from '../core/fmt';
-import { PROJECT_LABEL, Project, ProjectStatus } from '../core/models';
+import { METHOD_LABEL, PROJECT_LABEL, Project, ProjectStatus } from '../core/models';
 import { invoicePaid, projectPaid, projectRemaining, warrantyDays, warrantyEnd } from '../core/calc';
 
 @Component({
@@ -52,10 +52,10 @@ import { invoicePaid, projectPaid, projectRemaining, warrantyDays, warrantyEnd }
           <div class="grid grid-2">
             <div class="field"><label>تاريخ التركيب</label><input class="input" type="date" [(ngModel)]="edit.installDate" [disabled]="!auth.canEditWork()" /></div>
             <div class="field"><label>الفني المسؤول</label>
-              <select class="select" [(ngModel)]="edit.technicianId" [disabled]="!auth.canWrite()">
-                <option value="">غير محدد</option>
-                @for (t of db.state().technicians; track t.id) { <option [value]="t.id">{{ t.name }}</option> }
-              </select>
+              <input class="input" [ngModel]="techName(edit.technicianId)" (ngModelChange)="setTechText($event)" list="dl-tech" [disabled]="!auth.canWrite()" placeholder="اكتب اسم الفني" />
+              <datalist id="dl-tech">
+                @for (t of db.state().technicians; track t.id) { <option [value]="t.name"></option> }
+              </datalist>
             </div>
           </div>
           <div class="field"><label>ملاحظات الموقع</label><textarea class="textarea" [(ngModel)]="edit.siteNotes" [disabled]="!auth.canEditWork()"></textarea></div>
@@ -94,13 +94,13 @@ import { invoicePaid, projectPaid, projectRemaining, warrantyDays, warrantyEnd }
           </div>
           @if (auth.canWrite() && unpaid().length) {
             <div class="card-pad row wrap" style="border-top:1px solid var(--line)">
-              <select class="select" style="flex:1" [(ngModel)]="payInvoice">
-                @for (i of unpaid(); track i.id) { <option [value]="i.id">{{ i.number }} — متبقي {{ money(i.amount - invPaid(i.id)) }}</option> }
-              </select>
+              <input class="input" style="flex:1" [ngModel]="invoiceNumber(payInvoice)" (ngModelChange)="setPayInvoiceText($event)" list="dl-unpaid" placeholder="رقم الفاتورة" />
+              <datalist id="dl-unpaid">
+                @for (i of unpaid(); track i.id) { <option [value]="i.number"></option> }
+              </datalist>
               <input class="input" style="width:130px" type="number" [(ngModel)]="payAmount" placeholder="المبلغ" />
-              <select class="select" style="width:130px" [(ngModel)]="payMethod">
-                <option value="cash">كاش</option><option value="bank">تحويل بنكي</option><option value="wallet">محفظة</option>
-              </select>
+              <input class="input" style="width:130px" [ngModel]="methodLabel(payMethod)" (ngModelChange)="setMethodText($event)" list="dl-method" placeholder="طريقة الدفع" />
+              <datalist id="dl-method"><option value="كاش"></option><option value="تحويل بنكي"></option><option value="محفظة"></option></datalist>
               <button class="btn btn-primary" (click)="addPayment()">تسجيل دفعة</button>
             </div>
           }
@@ -146,6 +146,33 @@ export class ProjectDetailPage {
 
   clientName() { const c = this.db.state().clients.find(x => x.id === this.p()?.clientId); return c?.name || '—'; }
   tech(id: string) { return this.db.state().technicians.find(t => t.id === id)?.name || 'غير محدد'; }
+
+  /** The field shows the technician's name, or nothing when none is picked. */
+  techName(id?: string) { return this.db.state().technicians.find(t => t.id === id)?.name || ''; }
+
+  /** Free typing instead of a dropdown: a name that matches a technician picks them. */
+  setTechText(text: string) {
+    const t = (text || '').trim();
+    const hit = this.db.state().technicians.find(x => x.name === t) || this.db.state().technicians.find(x => t && x.name.includes(t));
+    this.edit = { ...this.edit, technicianId: hit ? hit.id : '' };
+  }
+
+  invoiceNumber(id: string) { return this.db.state().invoices.find(i => i.id === id)?.number || ''; }
+
+  setPayInvoiceText(text: string) {
+    const t = (text || '').trim();
+    const hit = this.unpaid().find(i => i.number === t) || this.unpaid().find(i => t && i.number.includes(t));
+    this.payInvoice = hit ? hit.id : '';
+  }
+
+  methodLabel(m: string) { return (METHOD_LABEL as any)[m] || 'كاش'; }
+
+  setMethodText(text: string) {
+    const t = (text || '').trim();
+    const entries = Object.entries(METHOD_LABEL) as [string, string][];
+    const hit = entries.find(([, label]) => label === t) || entries.find(([, label]) => t && label.includes(t));
+    this.payMethod = (hit ? hit[0] : 'cash') as 'cash' | 'bank' | 'wallet';
+  }
   invPaid(id: string) { return invoicePaid(this.db.state(), id); }
   setStatus(s: ProjectStatus) { const p = this.p(); if (p) { this.db.saveProject({ ...p, status: s }); this.edit = { ...p, status: s }; } }
   save() {

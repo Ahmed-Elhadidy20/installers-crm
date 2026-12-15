@@ -84,11 +84,8 @@ import { Company, AppUser, Role } from '../core/models';
             </div>
             <div class="grid grid-2">
               <div class="field"><label>الصلاحية</label>
-                <select class="select" [(ngModel)]="newMember.role">
-                  <option value="admin">مدير النظام (كل حاجة)</option>
-                  <option value="tech">فني (يعدّل حالة التركيب وملاحظات الموقع ويفتح تذاكر)</option>
-                  <option value="viewer">عرض فقط</option>
-                </select>
+                <input class="input" [ngModel]="roleLabel(newMember.role)" (ngModelChange)="setMemberRoleText($event)" list="dl-role" placeholder="مدير النظام / فني / عرض فقط" />
+                <datalist id="dl-role"><option value="مدير النظام"></option><option value="فني"></option><option value="عرض فقط"></option></datalist>
               </div>
               <div class="field"><label>كلمة مرور مؤقتة (8 حروف أو أكتر)</label>
                 <input class="input" dir="ltr" [(ngModel)]="newMember.password" placeholder="مثال: Install@2026" />
@@ -258,6 +255,13 @@ export class SettingsPage {
     this.db.saveTechnician({ name: this.techName, phone: this.techPhone });
     this.techName = ''; this.techPhone = '';
   }
+  setMemberRoleText(text: string) {
+    const t = (text || '').trim();
+    const roles: Role[] = ['admin', 'tech', 'viewer'];
+    const hit = roles.find(r => this.roleLabel(r) === t) || roles.find(r => t && this.roleLabel(r).includes(t));
+    this.newMember.role = hit || 'viewer';
+  }
+
   roleLabel(role: Role) {
     return role === 'admin' ? 'مدير النظام' : role === 'tech' ? 'فني' : 'عرض فقط';
   }
