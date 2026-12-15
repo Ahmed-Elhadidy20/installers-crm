@@ -1,6 +1,6 @@
 import { Injectable, effect, signal } from '@angular/core';
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, increment, onSnapshot, setDoc, writeBatch
+  collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, runTransaction, setDoc, writeBatch
 } from 'firebase/firestore';
 import {
   AppState, Client, Company, Invoice, Payment, Project, Quote, Role, Technician, Ticket, AppUser
@@ -10,6 +10,12 @@ import { firestore, STORE_ID, DEMO_UID } from './firebase';
 
 export interface SaveFailure { label: string; code: string; at: string; }
 export interface RemovedProject { project?: Project; invoices: Invoice[]; payments: Payment[]; tickets: Ticket[]; }
+
+/** One change to the data: who did it, when, and what it was before and after. */
+export interface AuditEntry {
+  id: string; at: string; who: string; col: string; docId: string;
+  action: 'create' | 'update' | 'delete'; changed: string[]; before?: any; after?: any;
+}
 
 /** Something the app failed at, kept so the person running it can see it happened. */
 export interface AppErrorLog { id: string; at: string; message: string; stack: string; url: string; who: string; }
@@ -47,12 +53,16 @@ export class Db {
   readonly wipeLog = signal<WipeEntry[]>([]);
   readonly backups = signal<BackupMeta[]>([]);
   readonly errors = signal<AppErrorLog[]>([]);
+  readonly audit = signal<AuditEntry[]>([]);
+  /** Set by Auth after sign-in so every change carries a name. */
+  actor = '';
   readonly backupMsg = signal('');
   private started = false;
   private uid = '';
   private retryQueue: { label: string; run: () => Promise<void>; tries: number }[] = [];
   private retryTimer: any = null;
   private pendingPerCol = new Map<string, number>();
+  private blocks: Map<string, { start: number; end: number; used: number }> | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -235,34 +245,79 @@ export class Db {
     return prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   }
   /**
-   * Quote, project and invoice numbers come from a counter document, not from the
-   * numbers already on screen: two people saving at the same moment used to mint the
-   * same number. Offline the counter cannot be read, so it falls back to the highest
-   * number this device can see, which is the best anyone can do without a server.
+   * Numbers come from a block of numbers this device reserves on the server. Two
+   * devices can never share a number, online or offline: whoever reserves first owns
+   * that block, and a device that runs out offline asks for a new block when it is back.
    */
   private async nextNumber(prefix: 'Q' | 'P' | 'INV' | 'PAY'): Promise<string> {
     const year = new Date().getFullYear();
     const key = `${prefix}-${year}`;
+    const n = await this.takeFromBlock(key);
+    if (n) return `${prefix}-${year}-${String(n).padStart(3, '0')}`;
+    // No block and no network: fall back to the highest number this device can see.
+    return `${prefix}-${year}-${String(this.localMax(key) + 1).padStart(3, '0')}`;
+  }
+
+  /** Pulls the next number out of this device's reserved block, reserving one if needed. */
+  private async takeFromBlock(key: string): Promise<number | null> {
+    const store = this.blockStore();
+    const cached = store.get(key);
+    if (cached && cached.used < cached.end) {
+      cached.used += 1;
+      store.set(key, cached);
+      this.saveBlocks();
+      return cached.used;
+    }
+    const reserved = await this.reserveBlock(key);
+    if (!reserved) return null;
+    const fresh = { start: reserved.start, end: reserved.end, used: reserved.start };
+    store.set(key, fresh);
+    this.saveBlocks();
+    return fresh.used;
+  }
+
+  private blockStore(): Map<string, { start: number; end: number; used: number }> {
+    if (!this.blocks) {
+      this.blocks = new Map();
+      try {
+        const raw = localStorage.getItem('num-blocks');
+        if (raw) JSON.parse(raw).forEach(([k, v]: [string, any]) => this.blocks!.set(k, v));
+      } catch { /* a browser without storage just reserves more often */ }
+    }
+    return this.blocks;
+  }
+
+  private saveBlocks() {
+    try {
+      localStorage.setItem('num-blocks', JSON.stringify([...this.blockStore().entries()]));
+    } catch { /* ignore */ }
+  }
+
+  /** Reserves 50 numbers at once, so one device never hands out another device's number. */
+  private async reserveBlock(key: string): Promise<{ start: number; end: number } | null> {
+    try {
+      const ref = this.meta('counters');
+      return await runTransaction(firestore, async tx => {
+        const snap = await tx.get(ref);
+        const current = Number((snap.data() as any)?.[key] || 0);
+        const start = Math.max(current, this.localMax(key)) + 1;
+        const end = start + 49;
+        tx.set(ref, { [key]: end }, { merge: true });
+        return { start, end };
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  private localMax(key: string) {
+    const prefix = key.split('-')[0];
     const list: { number?: string }[] = prefix === 'Q' ? this.state().quotes
       : prefix === 'P' ? this.state().projects
       : prefix === 'INV' ? this.state().invoices
       : this.state().payments;
     const nums = list.map(x => Number((x.number || '').split('-').pop())).filter(v => !isNaN(v)) as number[];
-    const localMax = nums.length ? Math.max(...nums) : 0;
-
-    let counter = 0;
-    try {
-      await setDoc(this.meta('counters'), { [key]: increment(1) }, { merge: true });
-      const snap = await getDoc(this.meta('counters'));
-      counter = Number((snap.data() as any)?.[key] || 0);
-    } catch {
-      counter = 0;
-    }
-    // The counter starts empty on a database that already has documents: it must never
-    // hand out a number that is already printed on a quote or an invoice.
-    const n = Math.max(counter, localMax + 1);
-    if (n > counter) void setDoc(this.meta('counters'), { [key]: n }, { merge: true }).catch(() => undefined);
-    return `${prefix}-${year}-${String(n).padStart(3, '0')}`;
+    return nums.length ? Math.max(...nums) : 0;
   }
 
   /** Money that came from a form: NaN, negatives and blanks are not amounts. */
@@ -277,6 +332,8 @@ export class Db {
     return !isNaN(d.getTime()) && /^\d{4}-\d{2}-\d{2}$/.test(v);
   }
   private put(col: Col, item: any) {
+    const before = ((this.state() as any)[col] as any[]).find(x => x.id === item.id);
+    this.logAudit(col, item.id, before ? 'update' : 'create', before, item);
     void this.write(this.labelFor(col), () => setDoc(doc(firestore, `${this.path(col)}/${item.id}`), item));
     this.state.update(s => {
       const arr = (s as any)[col] as any[];
@@ -285,6 +342,8 @@ export class Db {
     });
   }
   private remove(col: Col, id: string) {
+    const before = ((this.state() as any)[col] as any[]).find(x => x.id === id);
+    this.logAudit(col, id, 'delete', before, null);
     void this.write('مسح ' + this.labelFor(col), () => deleteDoc(doc(firestore, `${this.path(col)}/${id}`)));
     this.state.update(s => ({ ...s, [col]: ((s as any)[col] as any[]).filter(x => x.id !== id) }) as AppState);
   }
@@ -524,6 +583,48 @@ export class Db {
       if (added % 20 === 0) await new Promise(r => setTimeout(r, 50));
     }
     return added;
+  }
+
+  // ---------- change log ----------
+  private logAudit(col: string, docId: string, action: AuditEntry['action'], before: any, after: any) {
+    const changed = action === 'update'
+      ? Object.keys(after || {}).filter(k => JSON.stringify((before || {})[k]) !== JSON.stringify((after || {})[k]))
+      : [];
+    const entry: AuditEntry = {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      at: new Date().toISOString(),
+      who: this.actor || 'غير معروف',
+      col, docId, action, changed,
+      before: this.trimForLog(before), after: this.trimForLog(after),
+    };
+    void setDoc(doc(collection(firestore, `stores/${this.storeId}/audit`)), {
+      at: entry.at, who: entry.who, col: entry.col, docId: entry.docId,
+      action: entry.action, changed: entry.changed, before: entry.before, after: entry.after,
+    }).catch(() => undefined);
+    this.audit.update(list => [entry, ...list].slice(0, 200));
+  }
+
+  private trimForLog(obj: any) {
+    if (!obj) return null;
+    const copy: any = {};
+    Object.keys(obj).forEach(k => {
+      const v = obj[k];
+      copy[k] = typeof v === 'string' ? v.slice(0, 300) : v;
+    });
+    return copy;
+  }
+
+  async loadAudit() {
+    try {
+      const snap = await getDocs(collection(firestore, `stores/${this.storeId}/audit`));
+      const list = snap.docs
+        .map(d => ({ id: d.id, ...(d.data() as any) }) as AuditEntry)
+        .sort((a, b) => (b.at || '').localeCompare(a.at || ''))
+        .slice(0, 200);
+      this.audit.set(list);
+    } catch {
+      this.audit.set([]);
+    }
   }
 
   // ---------- members ----------

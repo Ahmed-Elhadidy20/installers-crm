@@ -34,6 +34,7 @@ export class Auth {
       const username = (fbUser.email || '').split('@')[0];
       this.user.set({ id: fbUser.uid, username, name: fbUser.displayName || (username.startsWith('admin') ? 'أحمد الحديدي' : 'حساب العرض التجريبي'), role, password: '' });
       this.db.readOnly.set(role !== 'admin');
+      this.db.actor = fbUser.displayName || username;
       await this.db.start(fbUser.uid);
       this.initializing.set(false);
       // One snapshot a day, taken by whoever opens the system first, so a bad delete is
