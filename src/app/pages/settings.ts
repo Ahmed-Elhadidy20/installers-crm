@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Db } from '../core/db';
 import { Auth } from '../core/auth';
 import { Icon } from '../ui/icon';
-import { Company, AppUser } from '../core/models';
+import { Company, AppUser, Role } from '../core/models';
 
 @Component({
   selector: 'app-settings',
@@ -70,24 +70,46 @@ import { Company, AppUser } from '../core/models';
           @for (u of db.state().users; track u.id) {
             <div class="list-item">
               <div class="ic"><app-icon name="shield" /></div>
-              <div class="t"><b>{{ u.name }}</b><span>{{ u.username }} • {{ u.role === 'admin' ? 'مدير النظام' : 'عرض فقط' }}</span></div>
-              @if (auth.canWrite() && u.username !== 'admin') { <button class="btn btn-sm btn-icon end" (click)="db.deleteUser(u.id)"><app-icon name="trash" /></button> }
+              <div class="t"><b>{{ u.name }}</b><span dir="ltr">{{ u.username }}</span></div>
+              <span class="chip chip-{{ u.role === 'admin' ? 'accepted' : u.role === 'tech' ? 'progress' : 'draft' }}">{{ roleLabel(u.role) }}</span>
+              @if (auth.canWrite()) { <button class="btn btn-sm btn-icon" (click)="removeMember(u)" title="شيل العضو"><app-icon name="trash" /></button> }
             </div>
-          }
+          } @empty { <div class="empty">مفيش أعضاء غيرك</div> }
         </div>
         @if (auth.canWrite()) {
           <div class="card-pad stack" style="border-top:1px solid var(--line)">
             <div class="grid grid-2">
-              <div class="field"><label>الاسم</label><input class="input" [(ngModel)]="newUser.name" /></div>
-              <div class="field"><label>اسم المستخدم</label><input class="input" [(ngModel)]="newUser.username" dir="ltr" /></div>
+              <div class="field"><label>الاسم</label><input class="input" [(ngModel)]="newMember.name" placeholder="اسم الفني أو المحاسب" /></div>
+              <div class="field"><label>الإيميل (بيتسجل بيه الدخول)</label><input class="input" dir="ltr" [(ngModel)]="newMember.email" placeholder="name@example.com" /></div>
             </div>
-            <div class="field"><label>الصلاحية</label>
-              <select class="select" [(ngModel)]="newUser.role"><option value="admin">مدير النظام</option><option value="viewer">عرض فقط</option></select>
+            <div class="grid grid-2">
+              <div class="field"><label>الصلاحية</label>
+                <select class="select" [(ngModel)]="newMember.role">
+                  <option value="admin">مدير النظام (كل حاجة)</option>
+                  <option value="tech">فني (يعدّل حالة التركيب وملاحظات الموقع ويفتح تذاكر)</option>
+                  <option value="viewer">عرض فقط</option>
+                </select>
+              </div>
+              <div class="field"><label>كلمة مرور مؤقتة (8 حروف أو أكتر)</label>
+                <input class="input" dir="ltr" [(ngModel)]="newMember.password" placeholder="مثال: Install@2026" />
+              </div>
             </div>
-            <button class="btn btn-primary" (click)="addUser()">إضافة عضو للفريق</button>
-            <div class="hint">دخول الأعضاء بيتم بحساب Firebase على نفس اسم المستخدم — بيتعمل من كونسول Firebase (Authentication ← Add user) بنفس الإيميل: اسم المستخدم&#64;ehinstallers.app</div>
+            <button class="btn btn-primary" (click)="addMember()" [disabled]="adding()">إضافة عضو للفريق</button>
+            <div class="hint">الحساب بيتعمل فورًا من غير أي خدمة مدفوعة. سلّم العضو إيميله وكلمة المرور المؤقتة، ويغيّرها من «كلمة مروري» تحت.</div>
           </div>
         }
+      </div>
+
+      <div class="card card-pad stack">
+        <h3>كلمة مروري</h3>
+        <div class="field"><label>كلمة المرور الحالية</label><input class="input" type="password" dir="ltr" [(ngModel)]="pw.current" /></div>
+        <div class="grid grid-2">
+          <div class="field"><label>الجديدة (8 حروف أو أكتر)</label><input class="input" type="password" dir="ltr" [(ngModel)]="pw.next" /></div>
+          <div class="field"><label>تأكيد الجديدة</label><input class="input" type="password" dir="ltr" [(ngModel)]="pw.confirm" /></div>
+        </div>
+        <button class="btn btn-primary" (click)="changePassword()">غيّر كلمة المرور</button>
+        <div class="hint">لو نسيت كلمة المرور، المدير بيبعت لك لينك استعادة من قائمة الأعضاء.</div>
+        @if (pwMsg()) { <div class="alert alert-info">{{ pwMsg() }}</div> }
       </div>
 
       <div class="card card-pad stack" style="border:1px solid #f6d4d4">
@@ -136,7 +158,10 @@ export class SettingsPage {
   readonly auth = inject(Auth);
   company: Company = { ...this.db.state().company };
   techName = ''; techPhone = '';
-  newUser: Partial<AppUser> = { role: 'viewer' };
+  newMember: { name?: string; email?: string; password?: string; role: Role } = { role: 'viewer' };
+  readonly adding = signal(false);
+  readonly pwMsg = signal('');
+  pw = { current: '', next: '', confirm: '' };
   readonly msg = signal('');
   readonly wiping = signal(false);
   readonly wipeReady = signal(false);
@@ -191,11 +216,49 @@ export class SettingsPage {
     this.db.saveTechnician({ name: this.techName, phone: this.techPhone });
     this.techName = ''; this.techPhone = '';
   }
-  addUser() {
-    if (!this.newUser.username) return;
-    this.db.saveUser(this.newUser);
-    this.newUser = { role: 'viewer' };
-    this.msg.set('اتضاف المستخدم');
+  roleLabel(role: Role) {
+    return role === 'admin' ? 'مدير النظام' : role === 'tech' ? 'فني' : 'عرض فقط';
+  }
+
+  /** Creates a real login, then gives it its role in the members map the rules read. */
+  async addMember() {
+    const m = this.newMember;
+    if (!m.name?.trim()) { this.msg.set('اكتب اسم العضو'); return; }
+    if (!m.email?.trim() || !m.email.includes('@')) { this.msg.set('اكتب إيميل صحيح'); return; }
+    if ((m.password || '').length < 8) { this.msg.set('كلمة المرور المؤقتة لازم 8 حروف على الأقل'); return; }
+    this.adding.set(true);
+    this.msg.set('');
+    try {
+      const res = await this.auth.createMember(m.email, m.password!, m.name!, m.role);
+      if ('error' in res) { this.msg.set(res.error); return; }
+      await this.db.setMember(res.uid, m.role);
+      this.db.saveUser({ id: res.uid, username: m.email.trim().toLowerCase(), name: m.name.trim(), role: m.role, password: '' });
+      this.msg.set('اتعمل الحساب: ' + m.email + ' — سلّمه كلمة المرور المؤقتة.');
+      this.newMember = { role: 'viewer' };
+    } finally {
+      this.adding.set(false);
+    }
+  }
+
+  async removeMember(u: AppUser) {
+    if (!confirm('تشيل ' + (u.name || u.username) + ' من الفريق؟ مش هيقدر يدخل بعدها.')) return;
+    await this.db.setMember(u.id, null);
+    this.db.deleteUser(u.id);
+    this.msg.set('اتشال ' + (u.name || u.username) + ' من الفريق');
+  }
+
+  async changePassword() {
+    this.pwMsg.set('');
+    if (this.pw.next !== this.pw.confirm) { this.pwMsg.set('كلمتين المرور مش زي بعض'); return; }
+    const err = await this.auth.changeMyPassword(this.pw.current, this.pw.next);
+    if (err) { this.pwMsg.set(err); return; }
+    this.pw = { current: '', next: '', confirm: '' };
+    this.pwMsg.set('اتغيرت كلمة المرور.');
+  }
+
+  async sendReset(u: AppUser) {
+    const err = await this.auth.sendReset(u.username);
+    this.msg.set(err || 'اتبعت لينك استعادة على ' + u.username);
   }
   reset() { this.db.resetDemo(); this.company = { ...this.db.state().company }; this.msg.set('رجعت بيانات العرض'); }
 

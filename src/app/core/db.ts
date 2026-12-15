@@ -3,7 +3,7 @@ import {
   collection, deleteDoc, doc, getDoc, getDocs, increment, onSnapshot, setDoc, writeBatch
 } from 'firebase/firestore';
 import {
-  AppState, Client, Company, Invoice, Payment, Project, Quote, Technician, Ticket, AppUser
+  AppState, Client, Company, Invoice, Payment, Project, Quote, Role, Technician, Ticket, AppUser
 } from './models';
 import { seedState } from './seed';
 import { firestore, STORE_ID, DEMO_UID } from './firebase';
@@ -392,6 +392,19 @@ export class Db {
     return saved;
   }
   deleteTicket(id: string) { this.remove('tickets', id); }
+
+  // ---------- members ----------
+  /**
+   * The members map on the store document is what the security rules read, so a role
+   * change here is a real permission change, not just a label in the app.
+   */
+  async setMember(uid: string, role: Role | null) {
+    const ref = doc(firestore, `stores/${this.storeId}`);
+    const snap = await getDoc(ref);
+    const members = { ...((snap.data()?.['members'] || {}) as Record<string, string>) };
+    if (role) members[uid] = role; else delete members[uid];
+    await this.write('أعضاء الفريق', () => setDoc(ref, { members }, { merge: true }));
+  }
 
   // ---------- settings ----------
   saveCompany(c: Company) {

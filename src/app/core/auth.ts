@@ -1,9 +1,14 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import {
+  EmailAuthProvider, createUserWithEmailAndPassword, getAuth,
+  onAuthStateChanged, reauthenticateWithCredential, sendPasswordResetEmail,
+  signInWithEmailAndPassword, signOut, updatePassword,
+} from 'firebase/auth';
+import { deleteApp, initializeApp } from 'firebase/app';
 import { doc, getDoc } from 'firebase/firestore';
 import { AppUser, Role } from './models';
 import { Db } from './db';
-import { auth, EMAIL_DOMAIN, firestore, STORE_ID } from './firebase';
+import { auth, EMAIL_DOMAIN, firebaseConfig, firestore, STORE_ID } from './firebase';
 
 @Injectable({ providedIn: 'root' })
 export class Auth {
@@ -12,6 +17,9 @@ export class Auth {
   readonly isLoggedIn = computed(() => !!this.user());
   readonly isAdmin = computed(() => this.user()?.role === 'admin');
   readonly canWrite = computed(() => this.user()?.role === 'admin');
+  /** A technician reads everything and edits only their own work on a project. */
+  readonly isTech = computed(() => this.user()?.role === 'tech');
+  readonly canEditWork = computed(() => this.canWrite() || this.isTech());
   readonly initializing = signal(true);
 
   constructor() {
@@ -42,10 +50,11 @@ export class Auth {
   }
 
   async login(username: string, password: string): Promise<string> {
-    const u = (username || '').trim().toLowerCase();
-    if (!u || !password) return 'اكتب اسم المستخدم وكلمة المرور';
+    const raw = (username || '').trim().toLowerCase();
+    if (!raw || !password) return 'اكتب اسم المستخدم وكلمة المرور';
+    const u = raw.includes('@') ? raw : `${raw}@${EMAIL_DOMAIN}`;
     try {
-      await signInWithEmailAndPassword(auth, `${u}@${EMAIL_DOMAIN}`, password.trim());
+      await signInWithEmailAndPassword(auth, u, password.trim());
       return '';
     } catch (e: any) {
       const code = e?.code || '';
@@ -60,5 +69,55 @@ export class Auth {
 
   async logout() {
     await signOut(auth);
+  }
+
+  /**
+   * Creates a login for a team member without any paid service: a second Firebase app
+   * instance signs the new user up, so the admin's own session is untouched.
+   */
+  async createMember(email: string, password: string, name: string, role: Role): Promise<{ uid: string } | { error: string }> {
+    const clean = (email || '').trim().toLowerCase();
+    if (!clean.includes('@')) return { error: 'اكتب إيميل صحيح' };
+    if ((password || '').length < 8) return { error: 'كلمة المرور المؤقتة لازم 8 حروف على الأقل' };
+    const secondary = initializeApp(firebaseConfig, 'member-creator-' + Date.now());
+    try {
+      const secAuth = getAuth(secondary);
+      const cred = await createUserWithEmailAndPassword(secAuth, clean, password);
+      await signOut(secAuth);
+      return { uid: cred.user.uid };
+    } catch (e: any) {
+      const code = String(e?.code || '');
+      if (code.includes('email-already-in-use')) return { error: 'الإيميل ده معمول له حساب بالفعل' };
+      if (code.includes('invalid-email')) return { error: 'الإيميل مش صحيح' };
+      if (code.includes('weak-password')) return { error: 'كلمة المرور ضعيفة' };
+      if (code.includes('operation-not-allowed')) return { error: 'تسجيل الدخول بالإيميل مش متفعل في Firebase' };
+      return { error: 'مش قادر أعمل الحساب (' + code + ')' };
+    } finally {
+      await deleteApp(secondary).catch(() => undefined);
+    }
+  }
+
+  async changeMyPassword(current: string, next: string): Promise<string> {
+    const u = auth.currentUser;
+    if (!u || !u.email) return 'مش مسجل دخول';
+    if ((next || '').length < 8) return 'كلمة المرور الجديدة لازم 8 حروف على الأقل';
+    try {
+      await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, current));
+      await updatePassword(u, next);
+      return '';
+    } catch (e: any) {
+      const code = String(e?.code || '');
+      if (code.includes('wrong-password') || code.includes('invalid-credential')) return 'كلمة المرور الحالية غلط';
+      return 'مش قادر أغيّر كلمة المرور (' + code + ')';
+    }
+  }
+
+  async sendReset(email: string): Promise<string> {
+    try {
+      await sendPasswordResetEmail(auth, (email || '').trim().toLowerCase());
+      return '';
+    } catch (e: any) {
+      return 'مش قادر أبعت لينك الاستعادة (' + String(e?.code || '') + ')';
+    }
   }
 }

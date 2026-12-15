@@ -21,7 +21,7 @@ import { invoicePaid, projectPaid, projectRemaining, warrantyDays, warrantyEnd }
         </div>
         <div class="actions">
           <span class="chip chip-{{ project.status === 'in_progress' ? 'progress' : project.status }}" style="align-self:center">{{ label(project.status) }}</span>
-          @if (auth.canWrite()) {
+          @if (auth.canEditWork()) {
             @for (s of statuses; track s) {
               <button class="btn btn-sm" [disabled]="project.status === s" (click)="setStatus(s)">{{ label(s) }}</button>
             }
@@ -50,7 +50,7 @@ import { invoicePaid, projectPaid, projectRemaining, warrantyDays, warrantyEnd }
         <div class="card card-pad stack">
           <h3>التركيب والجدول</h3>
           <div class="grid grid-2">
-            <div class="field"><label>تاريخ التركيب</label><input class="input" type="date" [(ngModel)]="edit.installDate" [disabled]="!auth.canWrite()" /></div>
+            <div class="field"><label>تاريخ التركيب</label><input class="input" type="date" [(ngModel)]="edit.installDate" [disabled]="!auth.canEditWork()" /></div>
             <div class="field"><label>الفني المسؤول</label>
               <select class="select" [(ngModel)]="edit.technicianId" [disabled]="!auth.canWrite()">
                 <option value="">غير محدد</option>
@@ -58,12 +58,12 @@ import { invoicePaid, projectPaid, projectRemaining, warrantyDays, warrantyEnd }
               </select>
             </div>
           </div>
-          <div class="field"><label>ملاحظات الموقع</label><textarea class="textarea" [(ngModel)]="edit.siteNotes" [disabled]="!auth.canWrite()"></textarea></div>
+          <div class="field"><label>ملاحظات الموقع</label><textarea class="textarea" [(ngModel)]="edit.siteNotes" [disabled]="!auth.canEditWork()"></textarea></div>
           <div class="grid grid-2">
             <div class="field"><label>مدة الضمان (شهور)</label><input class="input" type="number" min="0" [(ngModel)]="edit.warrantyMonths" [disabled]="!auth.canWrite()" /></div>
             <div class="field"><label>قيمة المشروع</label><input class="input" type="number" [(ngModel)]="edit.value" [disabled]="!auth.canWrite()" /></div>
           </div>
-          @if (auth.canWrite()) { <button class="btn btn-primary" (click)="save()">حفظ التعديلات</button> }
+          @if (auth.canEditWork()) { <button class="btn btn-primary" (click)="save()">حفظ التعديلات</button> }
         </div>
 
         <div class="card">
@@ -148,7 +148,13 @@ export class ProjectDetailPage {
   tech(id: string) { return this.db.state().technicians.find(t => t.id === id)?.name || 'غير محدد'; }
   invPaid(id: string) { return invoicePaid(this.db.state(), id); }
   setStatus(s: ProjectStatus) { const p = this.p(); if (p) { this.db.saveProject({ ...p, status: s }); this.edit = { ...p, status: s }; } }
-  save() { const p = this.p(); if (p) this.db.saveProject({ ...p, ...this.edit } as Project); }
+  save() {
+    const p = this.p();
+    if (!p) return;
+    if (this.auth.canWrite()) { this.db.saveProject({ ...p, ...this.edit } as Project); return; }
+    // A technician only ever sends these two fields; the security rules allow the same list.
+    this.db.saveProject({ ...p, installDate: this.edit.installDate ?? p.installDate, siteNotes: this.edit.siteNotes ?? p.siteNotes });
+  }
   async addInvoice() {
     const amount = Db.amount(this.invAmount);
     if (!amount) { this.msg.set('اكتب مبلغ فاتورة أكبر من صفر'); return; }

@@ -3,7 +3,7 @@ export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected';
 export type ItemKind = 'camera' | 'dvr' | 'cable' | 'install' | 'other';
 export type ProjectStatus = 'new' | 'scheduled' | 'in_progress' | 'done' | 'cancelled';
 export type PayMethod = 'cash' | 'bank' | 'wallet';
-export type Role = 'admin' | 'viewer';
+export type Role = 'admin' | 'tech' | 'viewer';
 
 export interface Client {
   id: string; name: string; phone: string; address: string;

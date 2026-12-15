@@ -18,6 +18,9 @@ service cloud.firestore {
     function isAdmin(sid) {
       return request.auth != null && myRole(sid) == 'admin';
     }
+    function isTech(sid) {
+      return request.auth != null && myRole(sid) == 'tech';
+    }
 
     match /stores/{sid} {
       allow read: if isMember(sid);
@@ -27,6 +30,16 @@ service cloud.firestore {
     match /stores/{sid}/{col}/{docId} {
       allow read: if isMember(sid);
       allow write: if isAdmin(sid);
+    }
+
+    // A technician works on site: they move a job along and write what they found.
+    // Everything else on the project, and every other collection, stays admin-only.
+    match /stores/{sid}/projects/{docId} {
+      allow update: if isTech(sid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'siteNotes', 'installDate']);
+    }
+    match /stores/{sid}/tickets/{docId} {
+      allow create: if isTech(sid);
     }
   }
 }
