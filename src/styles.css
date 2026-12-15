@@ -225,7 +225,11 @@ table.tbl .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sidebar { display: none; box-shadow: -20px 0 60px rgba(2, 6, 23, .35); }
   .sidebar.open { display: flex; }
   .main { margin-inline-start: 0; }
-  .topbar { padding: 0 14px; height: 58px; }
+  .topbar { padding: 8px 12px; height: auto; min-height: 56px; gap: 10px; }
+  .topbar > div { min-width: 0; }
+  .topbar h2 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar .crumb { display: none; }
+  .topbar .btn, .topbar .btn-sm { white-space: nowrap; }
   .topbar .menu-btn { display: grid; place-items: center; }
   .topbar .today { display: none; }
   .content { padding: 14px 12px 86px; }
@@ -243,7 +247,16 @@ table.tbl .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .bottom-nav a.active { color: #b45309; font-weight: 700; }
   .modal { border-radius: 16px; }
   .modal-body { padding: 15px; }
+  /* A wide table scrolls inside its own box instead of dragging the page with it. */
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  table.tbl { min-width: 640px; }
   table.tbl th, table.tbl td { padding: 10px 10px; }
+  .btn { min-height: 42px; }
+  .btn-sm { min-height: 36px; }
+  .btn-icon { min-width: 40px; min-height: 40px; }
+  .chip { min-height: 24px; }
+  .filters { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; flex-wrap: nowrap; }
+  .filters button { flex: 0 0 auto; }
   .scrim { position: fixed; inset: 0; background: rgba(2, 6, 23, .45); z-index: 39; }
 }
 @media (max-width: 480px) {
