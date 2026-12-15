@@ -36,6 +36,9 @@ export class Auth {
       this.db.readOnly.set(role !== 'admin');
       await this.db.start(fbUser.uid);
       this.initializing.set(false);
+      // One snapshot a day, taken by whoever opens the system first, so a bad delete is
+      // never the end of the story.
+      if (role === 'admin') void this.db.autoBackup();
     });
   }
 

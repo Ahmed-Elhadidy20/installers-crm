@@ -112,6 +112,29 @@ import { Company, AppUser, Role } from '../core/models';
         @if (pwMsg()) { <div class="alert alert-info">{{ pwMsg() }}</div> }
       </div>
 
+      <div class="card card-pad stack">
+        <h3>نسخ احتياطية داخل النظام</h3>
+        <p class="small muted">نسخة كل يوم أول ما المدير يفتح النظام. آخر 14 نسخة محفوظة جوه النظام، والاسترجاع بضغطة.</p>
+        @if (auth.canWrite()) { <div class="row wrap"><button class="btn" (click)="backupNow()">خد نسخة دلوقتي</button></div> }
+        @if (db.backupMsg()) { <div class="alert alert-info">{{ db.backupMsg() }}</div> }
+        <div class="list">
+          @for (b of db.backups(); track b.id) {
+            <div class="list-item">
+              <div class="ic"><app-icon name="download" /></div>
+              <div class="t"><b>{{ fmtDateTime(b.at) }}</b><span>{{ b.total }} مستند • {{ (b.bytes / 1024).toFixed(0) }}KB</span></div>
+              @if (auth.canWrite()) { <button class="btn btn-sm" (click)="restoreBackup(b)">استرجاع</button> }
+            </div>
+          } @empty { <div class="empty">مفيش نسخ لسه</div> }
+        </div>
+      </div>
+
+      <div class="card card-pad stack">
+        <h3>استيراد عملاء من إكسل</h3>
+        <p class="small muted">من إكسل: Save As ثم CSV، وبعدها ارفع الملف هنا. الأعمدة: الاسم، التليفون، العنوان، المصدر، ملاحظات — بأي ترتيب، عربي أو إنجليزي.</p>
+        <input class="input" type="file" accept=".csv,text/csv,text/plain" (change)="onCsv($event)" [disabled]="!auth.canWrite()" />
+        @if (importMsg()) { <div class="alert alert-info">{{ importMsg() }}</div> }
+      </div>
+
       <div class="card card-pad stack" style="border:1px solid #f6d4d4">
         <h3 style="color:#991b1b">تصفير الموقع</h3>
         <p class="small muted">بيتمسح: العملاء، عروض الأسعار، المشاريع، جدول التركيب، الفواتير، المدفوعات، وتذاكر الصيانة. وأرقام العروض والفواتير بترجع تبدأ من 001.</p>
@@ -166,6 +189,7 @@ export class SettingsPage {
   readonly wiping = signal(false);
   readonly wipeReady = signal(false);
   readonly wipeMsg = signal('');
+  readonly importMsg = signal('');
   wipeWord = '';
 
   saveCompany() {
@@ -267,6 +291,60 @@ export class SettingsPage {
     this.backup();
     this.wipeReady.set(true);
     this.wipeMsg.set('النسخة نزلت على جهازك. اكتب «تصفير» تحت لو لسه عايز تكمل.');
+  }
+
+  async backupNow() {
+    const meta = await this.db.makeBackup('يدوي');
+    if (meta) this.db.backupMsg.set('اتعملت نسخة (' + meta.total + ' مستند)');
+  }
+
+  async restoreBackup(b: { id: string; at: string; total: number }) {
+    if (!confirm('ترجّع البيانات من نسخة ' + this.fmtDateTime(b.at) + ' (' + b.total + ' مستند)؟ البيانات الحالية هتتكتب فوقيها.')) return;
+    const err = await this.db.restoreBackup(b.id);
+    this.db.backupMsg.set(err || 'تم الاسترجاع من ' + this.fmtDateTime(b.at));
+  }
+
+  /** Excel writes CSV; this reads the header names so the columns can come in any order. */
+  async onCsv(ev: Event) {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const text = (await file.text()).replace(/^\uFEFF/, '');
+    const lines = text.split(/\r?\n/).filter(l => l.trim().length);
+    if (lines.length < 2) { this.importMsg.set('الملف فاضي أو فيه سطر واحد بس'); return; }
+    const delim = [',', ';', '\t'].sort((a, b) => lines[0].split(b).length - lines[0].split(a).length)[0];
+    const cells = (line: string) => line.split(delim).map(c => c.trim().replace(/^"|"$/g, ''));
+    const header = cells(lines[0]).map(h => h.toLowerCase());
+    const find = (names: string[]) => header.findIndex(h => names.some(n => h.includes(n)));
+    const iName = find(['name', 'اسم', 'الاسم', 'عميل', 'client']);
+    const iPhone = find(['phone', 'tel', 'موبايل', 'تليفون', 'هاتف', 'رقم']);
+    const iAddr = find(['address', 'عنوان', 'العنوان']);
+    const iSrc = find(['source', 'مصدر', 'المصدر']);
+    const iNotes = find(['note', 'ملاحظ', 'notes']);
+    if (iName < 0) { this.importMsg.set('مش لاقي عمود الاسم في الملف'); return; }
+    const rows = lines.slice(1).map(l => {
+      const c = cells(l);
+      return {
+        name: iName >= 0 ? c[iName] || '' : '',
+        phone: iPhone >= 0 ? c[iPhone] || '' : '',
+        address: iAddr >= 0 ? c[iAddr] || '' : '',
+        source: this.mapSource(iSrc >= 0 ? c[iSrc] || '' : ''),
+        notes: iNotes >= 0 ? c[iNotes] || '' : '',
+      };
+    }).filter(r => r.name);
+    if (!rows.length) { this.importMsg.set('مفيش صفوف فيها اسم'); return; }
+    const added = await this.db.importClients(rows);
+    this.importMsg.set('اتضاف ' + added + ' عميل من الملف.');
+    input.value = '';
+  }
+
+  private mapSource(raw: string) {
+    const v = raw.trim().toLowerCase();
+    if (/whats|واتس/.test(v)) return 'whatsapp';
+    if (/refer|توصي/.test(v)) return 'referral';
+    if (/face|فيس/.test(v)) return 'facebook';
+    if (/walk|زيار/.test(v)) return 'walkin';
+    return 'other';
   }
 
   async doWipe() {

@@ -11,6 +11,9 @@ import { firestore, STORE_ID, DEMO_UID } from './firebase';
 export interface SaveFailure { label: string; code: string; at: string; }
 export interface RemovedProject { project?: Project; invoices: Invoice[]; payments: Payment[]; tickets: Ticket[]; }
 
+/** A snapshot of the whole store, kept inside the store itself. */
+export interface BackupMeta { id: string; at: string; bytes: number; counts: Record<string, number>; total: number; }
+
 /** One line per wipe: when, who, and how many documents of each kind went. */
 export interface WipeEntry { at: string; by: string; counts: Record<string, number>; total: number; }
 
@@ -39,6 +42,8 @@ export class Db {
   readonly failures = signal<SaveFailure[]>([]);
   readonly online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
   readonly wipeLog = signal<WipeEntry[]>([]);
+  readonly backups = signal<BackupMeta[]>([]);
+  readonly backupMsg = signal('');
   private started = false;
   private uid = '';
   private retryQueue: { label: string; run: () => Promise<void>; tries: number }[] = [];
@@ -156,6 +161,7 @@ export class Db {
       if (companySnap.exists()) next.company = companySnap.data() as Company;
       if (staffSnap.exists()) next.users = (staffSnap.data()?.['list'] || []) as AppUser[];
       if (wipeSnap.exists()) this.wipeLog.set((wipeSnap.data()?.['list'] || []) as WipeEntry[]);
+      await this.loadBackups();
 
       this.state.set(next);
       this.ready.set(true);
@@ -392,6 +398,90 @@ export class Db {
     return saved;
   }
   deleteTicket(id: string) { this.remove('tickets', id); }
+
+  // ---------- backups ----------
+  private backupsCol() { return collection(firestore, `stores/${this.storeId}/backups`); }
+
+  async loadBackups() {
+    try {
+      const snap = await getDocs(this.backupsCol());
+      const list = snap.docs
+        .map(d => ({ id: d.id, ...(d.data() as any) }) as BackupMeta)
+        .sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+      this.backups.set(list);
+    } catch {
+      this.backups.set([]);
+    }
+  }
+
+  /**
+   * A snapshot lives inside the store, so restoring never needs an outside service.
+   * Firestore caps a document at 1 MB, so an oversized store is skipped with a message
+   * instead of failing halfway.
+   */
+  async makeBackup(reason = 'يدوي'): Promise<BackupMeta | null> {
+    const payload = JSON.stringify({ ...this.state(), savedAt: new Date().toISOString(), reason });
+    const bytes = new Blob([payload]).size;
+    if (bytes > 800_000) {
+      this.backupMsg.set('البيانات كبيرة على نسخة داخلية (' + Math.round(bytes / 1024) + 'KB) — نزّل نسخة JSON بدل كده.');
+      return null;
+    }
+    const counts = this.counts();
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const at = new Date().toISOString();
+    const id = at.replace(/[:.]/g, '-');
+    const meta: BackupMeta = { id, at, bytes, counts, total };
+    await this.write('نسخة احتياطية', () => setDoc(doc(this.backupsCol(), id), { ...meta, payload }));
+    const sorted = [meta, ...this.backups()].sort((a, b) => b.at.localeCompare(a.at));
+    for (const old of sorted.slice(14)) {
+      await this.write('نسخة احتياطية', () => deleteDoc(doc(this.backupsCol(), old.id)));
+    }
+    this.backups.set(sorted.slice(0, 14));
+    return meta;
+  }
+
+  /** Runs at most once a day, when an admin opens the app. */
+  async autoBackup() {
+    const last = this.backups()[0];
+    if (last) {
+      const ageHours = (Date.now() - new Date(last.at).getTime()) / 36e5;
+      if (ageHours < 24) return;
+    }
+    const meta = await this.makeBackup('تلقائي');
+    if (meta) this.backupMsg.set('اتعملت نسخة احتياطية تلقائية (' + meta.total + ' مستند)');
+  }
+
+  async restoreBackup(id: string): Promise<string> {
+    try {
+      const snap = await getDoc(doc(this.backupsCol(), id));
+      if (!snap.exists()) return 'النسخة مش موجودة';
+      const parsed = JSON.parse(String((snap.data() as any)?.['payload'] || '{}')) as AppState;
+      if (!parsed.clients) return 'النسخة تالفة';
+      const batch = writeBatch(firestore);
+      COLS.forEach(c => ((parsed as any)[c] || []).forEach((item: any) => batch.set(doc(firestore, `${this.path(c)}/${item.id}`), item)));
+      if (parsed.company) batch.set(this.meta('company'), parsed.company);
+      await this.write('استرجاع نسخة', () => batch.commit());
+      const next = emptyState();
+      COLS.forEach(c => { (next as any)[c] = (parsed as any)[c] || []; });
+      if (parsed.company) next.company = parsed.company;
+      this.state.set(next);
+      return '';
+    } catch (e: any) {
+      return 'الاسترجاع فشل: ' + (e?.message || 'خطأ');
+    }
+  }
+
+  /** Rows from a CSV exported by Excel: the client list is what people bring with them. */
+  async importClients(rows: { name: string; phone: string; address: string; source: string; notes: string }[]): Promise<number> {
+    let added = 0;
+    for (const row of rows) {
+      if (!row.name.trim()) continue;
+      this.saveClient({ name: row.name.trim(), phone: row.phone.trim(), address: row.address.trim(), source: (row.source || 'other') as any, notes: row.notes.trim() });
+      added++;
+      if (added % 20 === 0) await new Promise(r => setTimeout(r, 50));
+    }
+    return added;
+  }
 
   // ---------- members ----------
   /**
