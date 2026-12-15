@@ -90,14 +90,38 @@ import { Company, AppUser } from '../core/models';
         }
       </div>
 
+      <div class="card card-pad stack" style="border:1px solid #f6d4d4">
+        <h3 style="color:#991b1b">تصفير الموقع</h3>
+        <p class="small muted">بيتمسح: العملاء، عروض الأسعار، المشاريع، جدول التركيب، الفواتير، المدفوعات، وتذاكر الصيانة. وأرقام العروض والفواتير بترجع تبدأ من 001.</p>
+        <p class="small muted">بيفضل زي ما هو: بيانات الشركة (الاسم، التليفون، العنوان، السجل التجاري، الرقم الضريبي، اللوجو، نسبة الضريبة)، الفنيين، وأعضاء الفريق وصلاحياتهم.</p>
+        <div class="row wrap" style="gap:10px">
+          <button class="btn" (click)="backupForWipe()" [disabled]="wiping()"><app-icon name="download" /> 1) نزّل النسخة الاحتياطية</button>
+          @if (wipeReady()) { <span class="chip chip-accepted">النسخة نزلت</span> }
+        </div>
+        <div class="field">
+          <label>2) اكتب كلمة «تصفير» عشان تتأكد</label>
+          <input class="input" [(ngModel)]="wipeWord" placeholder="تصفير" [disabled]="!wipeReady() || wiping()" />
+        </div>
+        <button class="btn btn-danger" (click)="doWipe()" [disabled]="!wipeReady() || wipeWord.trim() !== 'تصفير' || wiping()">3) امسح كل بيانات التشغيل</button>
+        <div class="hint">مش هينفع ترجع بعد المسح غير من ملف النسخة الاحتياطية.</div>
+        @if (wipeMsg()) { <div class="alert alert-info">{{ wipeMsg() }}</div> }
+        @if (db.wipeLog().length) {
+          <div>
+            <div class="small muted" style="margin-bottom:6px">آخر عمليات التصفير:</div>
+            @for (w of db.wipeLog().slice().reverse(); track w.at) {
+              <div class="small">{{ fmtDateTime(w.at) }} — {{ w.by }} — {{ w.total }} مستند ({{ summary(w.counts) }})</div>
+            }
+          </div>
+        }
+      </div>
+
       <div class="card card-pad stack">
-        <h3>البيانات التجريبية</h3>
+        <h3>البيانات والنسخة الاحتياطية</h3>
         <p class="small muted">النظام بيحفظ البيانات على المتصفح. تقدر ترجّع بيانات العرض الأصلية في أي وقت.</p>
         <div class="row wrap">
           @if (auth.canWrite()) {
+            <button class="btn" (click)="backup()"><app-icon name="download" /> نزّل نسخة احتياطية</button>
             <button class="btn" (click)="reset()">استعادة بيانات العرض</button>
-            <button class="btn btn-danger" (click)="clear()">مسح كل البيانات</button>
-            <button class="btn" (click)="backup()"><app-icon name="download" /> نسخة احتياطية</button>
           } @else {
             <div class="alert alert-info">إنت داخل بحساب عرض — التعديل متاح للمدير فقط.</div>
           }
@@ -114,6 +138,10 @@ export class SettingsPage {
   techName = ''; techPhone = '';
   newUser: Partial<AppUser> = { role: 'viewer' };
   readonly msg = signal('');
+  readonly wiping = signal(false);
+  readonly wipeReady = signal(false);
+  readonly wipeMsg = signal('');
+  wipeWord = '';
 
   saveCompany() {
     this.company.taxRate = Math.max(0, Math.min(100, Number(this.company.taxRate) || 0));
@@ -170,7 +198,42 @@ export class SettingsPage {
     this.msg.set('اتضاف المستخدم');
   }
   reset() { this.db.resetDemo(); this.company = { ...this.db.state().company }; this.msg.set('رجعت بيانات العرض'); }
-  clear() { if (confirm('مسح كل العملاء والعروض والمشاريع؟')) { this.db.clearData(); this.msg.set('اتمسحت البيانات'); } }
+
+  /** Step 1 of a wipe: the file has to exist on the person's machine before anything goes. */
+  backupForWipe() {
+    this.backup();
+    this.wipeReady.set(true);
+    this.wipeMsg.set('النسخة نزلت على جهازك. اكتب «تصفير» تحت لو لسه عايز تكمل.');
+  }
+
+  async doWipe() {
+    if (this.wipeWord.trim() !== 'تصفير') return;
+    this.wiping.set(true);
+    this.wipeMsg.set('');
+    try {
+      const entry = await this.db.wipeSite(this.auth.user()?.name || this.auth.user()?.username || 'مدير');
+      this.wipeMsg.set('اتمسح ' + entry.total + ' مستند. الموقع بقى نضيف وبيانات الشركة زي ما هي.');
+      this.wipeWord = '';
+      this.wipeReady.set(false);
+    } catch (e: any) {
+      this.wipeMsg.set('المسح وقف: ' + (e?.message || 'حاول تاني'));
+    } finally {
+      this.wiping.set(false);
+    }
+  }
+
+  summary(counts: Record<string, number>) {
+    const labels: Record<string, string> = {
+      clients: 'عميل', quotes: 'عرض', projects: 'مشروع', invoices: 'فاتورة', payments: 'دفعة', tickets: 'تذكرة',
+    };
+    return Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => n + ' ' + (labels[k] || k)).join(' • ') || 'مفيش';
+  }
+
+  fmtDateTime(iso: string) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('ar-EG') + ' ' + d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+  }
   backup() {
     const url = URL.createObjectURL(new Blob([this.db.exportJson()], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = 'installers-backup.json'; a.click();

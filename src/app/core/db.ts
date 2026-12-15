@@ -11,6 +11,9 @@ import { firestore, STORE_ID, DEMO_UID } from './firebase';
 export interface SaveFailure { label: string; code: string; at: string; }
 export interface RemovedProject { project?: Project; invoices: Invoice[]; payments: Payment[]; tickets: Ticket[]; }
 
+/** One line per wipe: when, who, and how many documents of each kind went. */
+export interface WipeEntry { at: string; by: string; counts: Record<string, number>; total: number; }
+
 const COLS = ['clients', 'quotes', 'projects', 'invoices', 'payments', 'tickets', 'technicians'] as const;
 type Col = (typeof COLS)[number];
 
@@ -35,6 +38,7 @@ export class Db {
   /** The last few failed saves, newest last, for the banner's details line. */
   readonly failures = signal<SaveFailure[]>([]);
   readonly online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
+  readonly wipeLog = signal<WipeEntry[]>([]);
   private started = false;
   private uid = '';
   private retryQueue: { label: string; run: () => Promise<void>; tries: number }[] = [];
@@ -146,9 +150,12 @@ export class Db {
         (next as any)[c] = snapshots[i].docs.map(d => ({ id: d.id, ...d.data() }));
       });
 
-      const [companySnap, staffSnap] = await Promise.all([getDoc(this.meta('company')), getDoc(this.meta('staff'))]);
+      const [companySnap, staffSnap, wipeSnap] = await Promise.all([
+        getDoc(this.meta('company')), getDoc(this.meta('staff')), getDoc(this.meta('wipeLog')),
+      ]);
       if (companySnap.exists()) next.company = companySnap.data() as Company;
       if (staffSnap.exists()) next.users = (staffSnap.data()?.['list'] || []) as AppUser[];
+      if (wipeSnap.exists()) this.wipeLog.set((wipeSnap.data()?.['list'] || []) as WipeEntry[]);
 
       this.state.set(next);
       this.ready.set(true);
@@ -423,11 +430,40 @@ export class Db {
     await this.write('بيانات العرض', () => batch.commit());
   }
 
-  async clearData() {
-    const batch = writeBatch(firestore);
-    COLS.forEach(c => (this.state() as any)[c].forEach((item: any) => batch.delete(doc(firestore, `${this.path(c)}/${item.id}`))));
-    await this.write('مسح البيانات', () => batch.commit());
+  /** The collections that hold a company's own records. Wiping the site empties these. */
+  static readonly WORK_COLS = ['clients', 'quotes', 'projects', 'invoices', 'payments', 'tickets'] as const;
+
+  counts() {
+    const out: Record<string, number> = {};
+    Db.WORK_COLS.forEach(c => { out[c] = ((this.state() as any)[c] as any[]).length; });
+    return out;
+  }
+
+  /**
+   * Wipes the company's records and keeps its setup: company details, logo, tax numbers,
+   * team members, technicians. It writes a line to the wipe log so nobody has to guess
+   * later what happened, and the caller is expected to have taken a backup first.
+   */
+  async wipeSite(by: string): Promise<WipeEntry> {
+    const counts = this.counts();
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const entry: WipeEntry = { at: new Date().toISOString(), by, counts, total };
+
+    const refs: any[] = [];
+    Db.WORK_COLS.forEach(c => ((this.state() as any)[c] as any[]).forEach(item => refs.push(doc(firestore, `${this.path(c)}/${item.id}`))));
+    for (let i = 0; i < refs.length; i += 400) {
+      const batch = writeBatch(firestore);
+      refs.slice(i, i + 400).forEach(ref => batch.delete(ref));
+      await this.write('تصفير الموقع', () => batch.commit());
+    }
+
+    // Numbering starts again from 001 for a company that starts clean.
+    await this.write('عداد الترقيم', () => setDoc(this.meta('counters'), {}, { merge: false }));
+    await this.write('سجل التصفير', () => setDoc(this.meta('wipeLog'), { list: [...this.wipeLog().slice(-9), entry] }));
+
     this.state.update(s => ({ ...s, clients: [], quotes: [], projects: [], invoices: [], payments: [], tickets: [] }));
+    this.wipeLog.update(list => [...list.slice(-9), entry]);
+    return entry;
   }
 
   exportJson(): string { return JSON.stringify(this.state(), null, 2); }
