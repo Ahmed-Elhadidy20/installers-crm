@@ -41,5 +41,11 @@ service cloud.firestore {
     match /stores/{sid}/tickets/{docId} {
       allow create: if isTech(sid);
     }
+
+    // Any member's app may report a crash; only an admin reads the log.
+    match /stores/{sid}/errors/{docId} {
+      allow create: if isMember(sid);
+      allow read: if isAdmin(sid);
+    }
   }
 }

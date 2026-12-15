@@ -11,6 +11,9 @@ import { firestore, STORE_ID, DEMO_UID } from './firebase';
 export interface SaveFailure { label: string; code: string; at: string; }
 export interface RemovedProject { project?: Project; invoices: Invoice[]; payments: Payment[]; tickets: Ticket[]; }
 
+/** Something the app failed at, kept so the person running it can see it happened. */
+export interface AppErrorLog { id: string; at: string; message: string; stack: string; url: string; who: string; }
+
 /** A snapshot of the whole store, kept inside the store itself. */
 export interface BackupMeta { id: string; at: string; bytes: number; counts: Record<string, number>; total: number; }
 
@@ -43,6 +46,7 @@ export class Db {
   readonly online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
   readonly wipeLog = signal<WipeEntry[]>([]);
   readonly backups = signal<BackupMeta[]>([]);
+  readonly errors = signal<AppErrorLog[]>([]);
   readonly backupMsg = signal('');
   private started = false;
   private uid = '';
@@ -398,6 +402,39 @@ export class Db {
     return saved;
   }
   deleteTicket(id: string) { this.remove('tickets', id); }
+
+  // ---------- error log ----------
+  /**
+   * Errors go into the store itself, so there is something to look at when a client says
+   * "it doesn't work" — no paid monitoring service, no extra account.
+   */
+  async logError(message: string, stack: string, who = '') {
+    try {
+      const payload = {
+        at: new Date().toISOString(),
+        message: String(message || '').slice(0, 500),
+        stack: String(stack || '').slice(0, 4000),
+        url: (typeof location !== 'undefined' ? location.hash || location.pathname : '').slice(0, 300),
+        who: String(who || '').slice(0, 120),
+      };
+      await setDoc(doc(collection(firestore, `stores/${this.storeId}/errors`)), payload);
+    } catch {
+      // If even this fails there is nothing useful left to do; never break the page for it.
+    }
+  }
+
+  async loadErrors() {
+    try {
+      const snap = await getDocs(collection(firestore, `stores/${this.storeId}/errors`));
+      const list = snap.docs
+        .map(d => ({ id: d.id, ...(d.data() as any) }) as AppErrorLog)
+        .sort((a, b) => (b.at || '').localeCompare(a.at || ''))
+        .slice(0, 50);
+      this.errors.set(list);
+    } catch {
+      this.errors.set([]);
+    }
+  }
 
   // ---------- backups ----------
   private backupsCol() { return collection(firestore, `stores/${this.storeId}/backups`); }

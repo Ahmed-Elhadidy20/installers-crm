@@ -112,6 +112,22 @@ import { Company, AppUser, Role } from '../core/models';
         @if (pwMsg()) { <div class="alert alert-info">{{ pwMsg() }}</div> }
       </div>
 
+      @if (auth.canWrite()) {
+        <div class="card card-pad stack">
+          <h3>سجل الأخطاء</h3>
+          <p class="small muted">أي خطأ بيحصل في متصفح أي مستخدم بيتسجل هنا تلقائيًا (آخر 50). مفيد لما حد يقول «النظام مش شغال».</p>
+          <div class="row wrap"><button class="btn" (click)="loadErrors()">تحديث السجل</button></div>
+          <div class="list">
+            @for (e of db.errors(); track e.id) {
+              <div class="list-item">
+                <div class="ic" style="background:var(--danger-soft);color:var(--danger)"><app-icon name="bolt" /></div>
+                <div class="t"><b class="small">{{ e.message }}</b><span class="small">{{ fmtDateTime(e.at) }} • {{ e.who || 'غير معروف' }} • {{ e.url }}</span></div>
+              </div>
+            } @empty { <div class="empty">مفيش أخطاء مسجلة</div> }
+          </div>
+        </div>
+      }
+
       <div class="card card-pad stack">
         <h3>نسخ احتياطية داخل النظام</h3>
         <p class="small muted">نسخة كل يوم أول ما المدير يفتح النظام. آخر 14 نسخة محفوظة جوه النظام، والاسترجاع بضغطة.</p>
@@ -294,6 +310,8 @@ export class SettingsPage {
     this.wipeReady.set(true);
     this.wipeMsg.set('النسخة نزلت على جهازك. اكتب «تصفير» تحت لو لسه عايز تكمل.');
   }
+
+  loadErrors() { void this.db.loadErrors(); }
 
   async backupNow() {
     const meta = await this.db.makeBackup('يدوي');
