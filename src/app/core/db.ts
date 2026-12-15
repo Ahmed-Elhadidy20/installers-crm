@@ -494,8 +494,14 @@ export class Db {
       if (!snap.exists()) return 'النسخة مش موجودة';
       const parsed = JSON.parse(String((snap.data() as any)?.['payload'] || '{}')) as AppState;
       if (!parsed.clients) return 'النسخة تالفة';
+      // Restoring means "the store looks like this snapshot": anything created after it
+      // has to go, or the rollback quietly keeps the mistake it was meant to undo.
       const batch = writeBatch(firestore);
       COLS.forEach(c => ((parsed as any)[c] || []).forEach((item: any) => batch.set(doc(firestore, `${this.path(c)}/${item.id}`), item)));
+      COLS.forEach(c => {
+        const keep = new Set(((parsed as any)[c] || []).map((item: any) => item.id));
+        ((this.state() as any)[c] as any[]).forEach(item => { if (!keep.has(item.id)) batch.delete(doc(firestore, `${this.path(c)}/${item.id}`)); });
+      });
       if (parsed.company) batch.set(this.meta('company'), parsed.company);
       await this.write('استرجاع نسخة', () => batch.commit());
       const next = emptyState();
