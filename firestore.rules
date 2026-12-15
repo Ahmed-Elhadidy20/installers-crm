@@ -42,8 +42,9 @@ service cloud.firestore {
       allow create: if isTech(sid);
     }
 
-    // Any member's app may report a crash; only an admin reads the log.
-    match /stores/{sid}/errors/{docId} {
+    // The crash log lives outside the store tree so that "members may read the store"
+    // does not hand every viewer the log. Any member's app may report; an admin reads.
+    match /errorlog/{sid}/{docId} {
       allow create: if isMember(sid);
       allow read: if isAdmin(sid);
     }

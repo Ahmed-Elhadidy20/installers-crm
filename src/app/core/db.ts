@@ -417,7 +417,7 @@ export class Db {
         url: (typeof location !== 'undefined' ? location.hash || location.pathname : '').slice(0, 300),
         who: String(who || '').slice(0, 120),
       };
-      await setDoc(doc(collection(firestore, `stores/${this.storeId}/errors`)), payload);
+      await setDoc(doc(collection(firestore, `errorlog/${this.storeId}`)), payload);
     } catch {
       // If even this fails there is nothing useful left to do; never break the page for it.
     }
@@ -425,7 +425,7 @@ export class Db {
 
   async loadErrors() {
     try {
-      const snap = await getDocs(collection(firestore, `stores/${this.storeId}/errors`));
+      const snap = await getDocs(collection(firestore, `errorlog/${this.storeId}`));
       const list = snap.docs
         .map(d => ({ id: d.id, ...(d.data() as any) }) as AppErrorLog)
         .sort((a, b) => (b.at || '').localeCompare(a.at || ''))
