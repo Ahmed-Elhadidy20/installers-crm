@@ -39,20 +39,20 @@ import { quoteSubtotal, quoteTotal } from '../core/calc';
             @if (auth.canWrite()) { <button class="btn btn-sm more" (click)="addItem()"><app-icon name="plus" /> بند</button> }
           </div>
           <div class="table-wrap">
-            <table class="tbl">
+            <table class="tbl stack">
               <thead><tr><th>النوع</th><th>البيان</th><th style="width:70px">الكمية</th><th style="width:110px">السعر</th><th>الإجمالي</th><th></th></tr></thead>
               <tbody>
                 @for (i of q.items; track i.id; let idx = $index) {
                   <tr>
-                    <td>
+                    <td class="field" data-label="النوع">
                       <select class="select" [ngModel]="i.kind" (ngModelChange)="setKind(idx, $event)" [disabled]="!auth.canWrite()">
                         @for (k of kinds; track k) { <option [value]="k">{{ kindLabel(k) }}</option> }
                       </select>
                     </td>
-                    <td><input class="input" [(ngModel)]="i.name" [disabled]="!auth.canWrite()" placeholder="وصف البند" /></td>
-                    <td><input class="input" type="number" min="1" [(ngModel)]="i.qty" [disabled]="!auth.canWrite()" /></td>
-                    <td><input class="input" type="number" min="0" [(ngModel)]="i.price" [disabled]="!auth.canWrite()" /></td>
-                    <td class="num" style="font-weight:600">{{ money(i.qty * i.price) }}</td>
+                    <td class="field" data-label="البيان"><input class="input" [(ngModel)]="i.name" [disabled]="!auth.canWrite()" placeholder="وصف البند" /></td>
+                    <td class="field" data-label="الكمية"><input class="input" type="number" min="1" [(ngModel)]="i.qty" [disabled]="!auth.canWrite()" /></td>
+                    <td class="field" data-label="السعر"><input class="input" type="number" min="0" [(ngModel)]="i.price" [disabled]="!auth.canWrite()" /></td>
+                    <td class="num" style="font-weight:600" data-label="الإجمالي">{{ money(i.qty * i.price) }}</td>
                     <td>
                       @if (auth.canWrite()) { <button class="btn btn-sm btn-icon btn-danger" (click)="removeItem(idx)"><app-icon name="trash" /></button> }
                     </td>

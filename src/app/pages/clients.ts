@@ -33,7 +33,7 @@ import { clientPaid, clientRemaining, clientTotal } from '../core/calc';
         </div>
       </div>
       <div class="table-wrap">
-        <table class="tbl">
+        <table class="tbl stack">
           <thead>
             <tr><th>العميل</th><th>التليفون</th><th class="hide-xs">المصدر</th><th>إجمالي التعامل</th><th>المتبقي</th><th></th></tr>
           </thead>
@@ -44,10 +44,10 @@ import { clientPaid, clientRemaining, clientTotal } from '../core/calc';
                   <a [routerLink]="['/clients', c.id]" style="font-weight:600">{{ c.name }}</a>
                   <div class="small muted">{{ c.address }}</div>
                 </td>
-                <td class="num" dir="ltr" style="text-align:right">{{ c.phone }}</td>
-                <td class="hide-xs"><span class="pill-soft">{{ sourceLabel(c.source) }}</span></td>
-                <td class="num">{{ money(total(c.id)) }}</td>
-                <td class="num" [style.color]="remaining(c.id) > 0 ? 'var(--danger)' : 'var(--success)'">{{ money(remaining(c.id)) }}</td>
+                <td class="num" dir="ltr" style="text-align:right" data-label="التليفون">{{ c.phone }}</td>
+                <td class="hide-xs" data-label="المصدر"><span class="pill-soft">{{ sourceLabel(c.source) }}</span></td>
+                <td class="num" data-label="إجمالي التعامل">{{ money(total(c.id)) }}</td>
+                <td class="num" [style.color]="remaining(c.id) > 0 ? 'var(--danger)' : 'var(--success)'" data-label="المتبقي">{{ money(remaining(c.id)) }}</td>
                 <td>
                   @if (auth.canWrite()) {
                     <button class="btn btn-sm btn-icon" (click)="edit(c)" title="تعديل"><app-icon name="edit" /></button>
