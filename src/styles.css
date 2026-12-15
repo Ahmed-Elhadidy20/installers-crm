@@ -257,6 +257,14 @@ table.tbl .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .chip { min-height: 24px; }
   .filters { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; flex-wrap: nowrap; }
   .filters button { flex: 0 0 auto; }
+  /* Grid and flex children default to min-width:auto, which lets a wide table
+     push the whole page sideways. */
+  .grid > *, .split > *, .row > * { min-width: 0; }
+  .card { max-width: 100%; }
+  /* A printed sheet is meant to be paper, not a scroll box: shrink it to the screen. */
+  .print-sheet { padding: 18px 14px !important; }
+  .print-sheet table.tbl { min-width: 0; }
+  .print-sheet .tbl th, .print-sheet .tbl td { padding: 8px 6px; font-size: 12.5px; }
   .scrim { position: fixed; inset: 0; background: rgba(2, 6, 23, .45); z-index: 39; }
 }
 @media (max-width: 480px) {
