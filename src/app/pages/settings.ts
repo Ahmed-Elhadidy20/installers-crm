@@ -135,30 +135,32 @@ import { Company, AppUser, Role } from '../core/models';
         @if (importMsg()) { <div class="alert alert-info">{{ importMsg() }}</div> }
       </div>
 
+      @if (auth.canWrite()) {
       <div class="card card-pad stack" style="border:1px solid #f6d4d4">
-        <h3 style="color:#991b1b">تصفير الموقع</h3>
-        <p class="small muted">بيتمسح: العملاء، عروض الأسعار، المشاريع، جدول التركيب، الفواتير، المدفوعات، وتذاكر الصيانة. وأرقام العروض والفواتير بترجع تبدأ من 001.</p>
-        <p class="small muted">بيفضل زي ما هو: بيانات الشركة (الاسم، التليفون، العنوان، السجل التجاري، الرقم الضريبي، اللوجو، نسبة الضريبة)، الفنيين، وأعضاء الفريق وصلاحياتهم.</p>
-        <div class="row wrap" style="gap:10px">
-          <button class="btn" (click)="backupForWipe()" [disabled]="wiping()"><app-icon name="download" /> 1) نزّل النسخة الاحتياطية</button>
-          @if (wipeReady()) { <span class="chip chip-accepted">النسخة نزلت</span> }
-        </div>
-        <div class="field">
-          <label>2) اكتب كلمة «تصفير» عشان تتأكد</label>
-          <input class="input" [(ngModel)]="wipeWord" placeholder="تصفير" [disabled]="!wipeReady() || wiping()" />
-        </div>
-        <button class="btn btn-danger" (click)="doWipe()" [disabled]="!wipeReady() || wipeWord.trim() !== 'تصفير' || wiping()">3) امسح كل بيانات التشغيل</button>
-        <div class="hint">مش هينفع ترجع بعد المسح غير من ملف النسخة الاحتياطية.</div>
-        @if (wipeMsg()) { <div class="alert alert-info">{{ wipeMsg() }}</div> }
-        @if (db.wipeLog().length) {
-          <div>
-            <div class="small muted" style="margin-bottom:6px">آخر عمليات التصفير:</div>
-            @for (w of db.wipeLog().slice().reverse(); track w.at) {
-              <div class="small">{{ fmtDateTime(w.at) }} — {{ w.by }} — {{ w.total }} مستند ({{ summary(w.counts) }})</div>
-            }
+          <h3 style="color:#991b1b">تصفير الموقع</h3>
+          <p class="small muted">بيتمسح: العملاء، عروض الأسعار، المشاريع، جدول التركيب، الفواتير، المدفوعات، وتذاكر الصيانة. وأرقام العروض والفواتير بترجع تبدأ من 001.</p>
+          <p class="small muted">بيفضل زي ما هو: بيانات الشركة (الاسم، التليفون، العنوان، السجل التجاري، الرقم الضريبي، اللوجو، نسبة الضريبة)، الفنيين، وأعضاء الفريق وصلاحياتهم.</p>
+          <div class="row wrap" style="gap:10px">
+            <button class="btn" (click)="backupForWipe()" [disabled]="wiping()"><app-icon name="download" /> 1) نزّل النسخة الاحتياطية</button>
+            @if (wipeReady()) { <span class="chip chip-accepted">النسخة نزلت</span> }
           </div>
-        }
-      </div>
+          <div class="field">
+            <label>2) اكتب كلمة «تصفير» عشان تتأكد</label>
+            <input class="input" [(ngModel)]="wipeWord" placeholder="تصفير" [disabled]="!wipeReady() || wiping()" />
+          </div>
+          <button class="btn btn-danger" (click)="doWipe()" [disabled]="!wipeReady() || wipeWord.trim() !== 'تصفير' || wiping()">3) امسح كل بيانات التشغيل</button>
+          <div class="hint">مش هينفع ترجع بعد المسح غير من ملف النسخة الاحتياطية.</div>
+          @if (wipeMsg()) { <div class="alert alert-info">{{ wipeMsg() }}</div> }
+          @if (db.wipeLog().length) {
+            <div>
+              <div class="small muted" style="margin-bottom:6px">آخر عمليات التصفير:</div>
+              @for (w of db.wipeLog().slice().reverse(); track w.at) {
+                <div class="small">{{ fmtDateTime(w.at) }} — {{ w.by }} — {{ w.total }} مستند ({{ summary(w.counts) }})</div>
+              }
+            </div>
+          }
+        </div>
+      }
 
       <div class="card card-pad stack">
         <h3>البيانات والنسخة الاحتياطية</h3>
