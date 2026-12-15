@@ -254,8 +254,10 @@ export class Db {
     const key = `${prefix}-${year}`;
     const n = await this.takeFromBlock(key);
     if (n) return `${prefix}-${year}-${String(n).padStart(3, '0')}`;
-    // No block and no network: fall back to the highest number this device can see.
-    return `${prefix}-${year}-${String(this.localMax(key) + 1).padStart(3, '0')}`;
+    // No reserved block and no network. Guessing from what this device can see could
+    // hand out a number another device already printed, so the number carries this
+    // device's own tag: INV-2026-058-4F can never collide with INV-2026-058-9C.
+    return `${prefix}-${year}-${String(this.localMax(key) + 1).padStart(3, '0')}-${this.deviceTag()}`;
   }
 
   /** Pulls the next number out of this device's reserved block, reserving one if needed. */
@@ -307,6 +309,20 @@ export class Db {
       });
     } catch {
       return null;
+    }
+  }
+
+  /** A short tag for this device, only ever used when numbering has no server to ask. */
+  private deviceTag() {
+    try {
+      let tag = localStorage.getItem('device-tag');
+      if (!tag) {
+        tag = Math.random().toString(36).slice(2, 4).toUpperCase();
+        localStorage.setItem('device-tag', tag);
+      }
+      return tag;
+    } catch {
+      return 'XX';
     }
   }
 
