@@ -190,7 +190,7 @@ export function seedState(): AppState {
     ],
     users: [
       { id: 'u1', username: 'admin', password: '', name: 'أحمد الحديدي', role: 'admin' },
-      { id: 'u2', username: 'demo', password: 'Demo2026!', name: 'حساب العرض التجريبي', role: 'viewer' },
+      { id: 'u2', username: 'demo', password: '', name: 'حساب العرض التجريبي', role: 'viewer' },
     ],
     company: {
       name: 'الحديدي للأنظمة والتركيبات',

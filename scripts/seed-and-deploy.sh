@@ -20,9 +20,11 @@ echo "1/5 seeding Firestore from the app seed data"
 node scripts/seed-firestore.mjs --password-file "$ADMIN_PASS_FILE"
 
 echo "2/5 checking the demo account can read the store"
+# The demo password never lives in the repo: pass it in the environment.
+[ -n "$DEMO_PASS" ] || { echo "DEMO_PASS is not set — the demo checks cannot run"; exit 1; }
 DEMO_TOKEN=$(curl -s -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"email":"demo@ehinstallers.app","password":"Demo2026!","returnSecureToken":true}' | jq -r '.idToken // empty')
+  -d "{\"email\":\"demo@ehinstallers.app\",\"password\":\"$DEMO_PASS\",\"returnSecureToken\":true}" | jq -r '.idToken // empty')
 [ -n "$DEMO_TOKEN" ] || { echo "demo sign-in failed"; exit 1; }
 CODE=$(curl -s -o /tmp/demo-read.json -w '%{http_code}' -H "Authorization: Bearer $DEMO_TOKEN" \
   "https://firestore.googleapis.com/v1/projects/$PROJECT/databases/$DB/documents/stores/$STORE/clients?key=$KEY")

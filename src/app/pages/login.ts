@@ -14,7 +14,6 @@ import { Db } from '../core/db';
         <p class="sub">نظام إدارة شركات التركيبات — كاميرات، تيار خفيف، سنترالات</p>
 
         <div class="row" style="gap:8px;margin-bottom:16px">
-          <button class="btn" style="flex:1" type="button" [disabled]="busy()" (click)="quick()">دخول سريع للعرض التجريبي</button>
         </div>
 
         <form (ngSubmit)="submit()" class="stack" autocomplete="off">
@@ -31,9 +30,8 @@ import { Db } from '../core/db';
         </form>
 
         <div class="demo-box">
-          <b>حسابات التجربة</b>
-          <div class="cred"><span>مدير النظام</span><span>admin أو admin2 — كلمة المرور مع صاحب النظام</span></div>
-          <div class="cred"><span>عرض فقط</span><span>demo / Demo2026!</span></div>
+          <b>التجربة</b>
+          <div class="cred"><span>بيانات الدخول للتجربة تُطلب من المالك</span></div>
         </div>
       </div>
     </div>
@@ -55,13 +53,5 @@ export class LoginPage {
     this.busy.set(false);
   }
 
-  async quick() {
-    if (this.busy()) return;
-    this.username = 'demo';
-    this.password = 'Demo2026!';
-    this.error.set(''); this.busy.set(true);
-    const err = await this.auth.login(this.username, this.password);
-    this.error.set(err);
-    this.busy.set(false);
-  }
+
 }

@@ -5,7 +5,7 @@
 - Auth: Email/Password مفعّل. الحسابان (اتأكدت منهم بـ REST):
   - admin@ehinstallers.app (كلمة المرور في الخزنة، مش في الريبو) → uid `IRKtQdh8PuUD94oqDlbhEUzGPhy1`
   - admin2@ehinstallers.app (حساب أدمن تاني، كلمة المرور في الخزنة) → uid `wLprvPMZsHgfIuP2k7LzUDHe8xl2`
-  - demo@ehinstallers.app / Demo2026! → uid `ALlupQAylENbsWTfCKVSnQS62oo2`
+  - حساب عرض للقراءة فقط → uid `ALlupQAylENbsWTfCKVSnQS62oo2` (بيانات الدخول تُطلب من المالك)
 - Firestore: قاعدة اسمها `default` (مش `(default)`) — الكود بيستخدم `getFirestore(app, 'default')`.
 - **الواقف:** نشر قواعد الأمان. محرر القواعد في كونسول Google Cloud (Firestore → Security) بيرفض اللصق البرمجي (CodeMirror داخل iframe)، فلازم تنشر يدوي:
 
