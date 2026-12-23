@@ -3,17 +3,20 @@ import { RouterLink, RouterLinkActive, RouterOutlet, Router, NavigationEnd } fro
 import { filter } from 'rxjs';
 import { Auth } from './core/auth';
 import { Db } from './core/db';
+import { Trial } from './core/trial';
+import { clearDemoSession } from './core/demo';
 import { Icon } from './ui/icon';
-import { LandingPage } from './pages/landing';
+import { TrialGate } from './pages/trial-gate';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, LandingPage],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, TrialGate],
   template: `
     @if (auth.initializing()) {
       <div class="login-page"><div class="muted" style="color:#94a3b8">بيفتح…</div></div>
     } @else if (!auth.isLoggedIn()) {
-      <app-landing />
+      <!-- صفحات عامة: صفحة البيع، الدخول، والديمو -->
+      <router-outlet />
     } @else {
       <div class="shell">
         @if (menuOpen()) { <div class="scrim" (click)="menuOpen.set(false)"></div> }
@@ -51,6 +54,12 @@ import { LandingPage } from './pages/landing';
         </aside>
 
         <div class="main">
+          @if (db.demo) {
+            <div class="demo-bar">
+              <span><b>وضع تجريبي (ديمو)</b> — كل اللي بتعمله هنا مش بيتحفظ، وبيتشال أول ما تقفل الصفحة.</span>
+              <button class="btn btn-sm" (click)="exitDemo()">خروج من الديمو</button>
+            </div>
+          }
           @if (db.loadError()) {
             <div class="alert alert-error" style="margin:12px 16px 0">{{ db.loadError() }}</div>
           }
@@ -82,7 +91,13 @@ import { LandingPage } from './pages/landing';
             }
           </header>
           <main class="content">
-            @if (db.ready()) { <router-outlet /> } @else { <div class="empty">بيحمّل البيانات…</div> }
+            @if (trial.blocked()) {
+              <app-trial-gate />
+            } @else if (db.ready()) {
+              <router-outlet />
+            } @else {
+              <div class="empty">بيحمّل البيانات…</div>
+            }
           </main>
         </div>
 
@@ -96,10 +111,21 @@ import { LandingPage } from './pages/landing';
       </div>
     }
   `,
+  styles: [`
+    .demo-bar {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      background: #1e293b; color: #e2e8f0; padding: 8px 14px; font-size: 12.5px;
+      position: sticky; top: 0; z-index: 25;
+    }
+    .demo-bar span { flex: 1; min-width: 220px; }
+    .demo-bar b { color: #fbbf24; }
+    .demo-bar .btn { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.22); }
+  `],
 })
 export class App {
   readonly auth = inject(Auth);
   readonly db = inject(Db);
+  readonly trial = inject(Trial);
   private router = inject(Router);
   readonly menuOpen = signal(false);
   readonly title = signal('لوحة التحكم');
@@ -117,5 +143,16 @@ export class App {
       this.menuOpen.set(false);
     });
   }
-  async logout() { await this.auth.logout(); this.router.navigate(['/dashboard']); }
+
+  async logout() {
+    if (this.db.demo) { this.exitDemo(); return; }
+    await this.auth.logout();
+    void this.router.navigate(['/welcome']);
+  }
+
+  exitDemo() {
+    clearDemoSession();
+    window.location.hash = '#/welcome';
+    window.location.reload();
+  }
 }

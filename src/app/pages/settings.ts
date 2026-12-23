@@ -4,6 +4,8 @@ import { Db } from '../core/db';
 import { Auth } from '../core/auth';
 import { Icon } from '../ui/icon';
 import { Company, AppUser, Role } from '../core/models';
+import { Trial } from '../core/trial';
+import { TRIAL_DAYS } from '../core/flags';
 
 @Component({
   selector: 'app-settings',
@@ -175,6 +177,28 @@ import { Company, AppUser, Role } from '../core/models';
         </div>
       }
 
+      @if (!db.demo) {
+        <div class="card card-pad stack">
+          <h3>التجربة</h3>
+          @if (trial.isTrial()) {
+            <p class="small muted">
+              حسابك حساب تجربة — فاضل <b>{{ trial.daysLeft() }} يوم</b> من {{ days }}.
+              بعد آخر يوم الشاشات بتتقفل، وبياناتك بتفضل محفوظة لحد ما تقرر.
+            </p>
+            @if (trial.expired()) { <div class="alert alert-warn">التجربة خلصت — الشاشات مقفولة.</div> }
+          } @else {
+            <p class="small muted">الحساب ده مش حساب تجربة (مفيش قفل عليه). لو ده حساب عميل جديد، ابدأ التجربة من هنا — {{ days }} يوم من النهاردة.</p>
+          }
+          @if (auth.canWrite()) {
+            <div class="row wrap">
+              @if (!trial.isTrial()) { <button class="btn btn-primary" (click)="startTrial()">ابدأ تجربة {{ days }} يوم</button> }
+              @if (trial.isTrial()) { <button class="btn" (click)="endTrial()">إنهاء التجربة (حساب مدفوع)</button> }
+            </div>
+          }
+          @if (trialMsg()) { <div class="alert alert-info">{{ trialMsg() }}</div> }
+        </div>
+      }
+
       <div class="card card-pad stack">
         <h3>البيانات والنسخة الاحتياطية</h3>
         <p class="small muted">النظام بيحفظ البيانات على المتصفح. تقدر ترجّع بيانات العرض الأصلية في أي وقت.</p>
@@ -194,6 +218,9 @@ import { Company, AppUser, Role } from '../core/models';
 export class SettingsPage {
   readonly db = inject(Db);
   readonly auth = inject(Auth);
+  readonly trial = inject(Trial);
+  readonly days = TRIAL_DAYS;
+  readonly trialMsg = signal('');
   company: Company = { ...this.db.state().company };
   techName = ''; techPhone = '';
   newMember: { name?: string; email?: string; password?: string; role: Role } = { role: 'viewer' };
@@ -206,6 +233,24 @@ export class SettingsPage {
   readonly wipeMsg = signal('');
   readonly importMsg = signal('');
   wipeWord = '';
+
+  async startTrial() {
+    try {
+      await this.trial.start();
+      this.trialMsg.set('التجربة بدأت — ' + this.days + ' يوم من النهاردة');
+    } catch {
+      this.trialMsg.set('مش قادر أبدأ التجربة — اتأكد من الصلاحية والاتصال');
+    }
+  }
+
+  async endTrial() {
+    try {
+      await this.trial.end();
+      this.trialMsg.set('التجربة اتلغت — الحساب بقى مدفوع');
+    } catch {
+      this.trialMsg.set('مش قادر أنهي التجربة — اتأكد من الصلاحية والاتصال');
+    }
+  }
 
   saveCompany() {
     this.company.taxRate = Math.max(0, Math.min(100, Number(this.company.taxRate) || 0));

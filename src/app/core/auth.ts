@@ -9,6 +9,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { AppUser, Role } from './models';
 import { Db } from './db';
 import { auth, EMAIL_DOMAIN, firebaseConfig, firestore, STORE_ID } from './firebase';
+import { clearDemoSession, DEMO_ACTOR, isDemoSession } from './demo';
 
 @Injectable({ providedIn: 'root' })
 export class Auth {
@@ -23,6 +24,15 @@ export class Auth {
   readonly initializing = signal(true);
 
   constructor() {
+    // وضع الديمو: جلسة محلية بصلاحية مدير، من غير أي حساب Firebase ومن غير أي قراءة من السيرفر.
+    if (isDemoSession()) {
+      this.user.set({ id: 'demo', username: 'demo', name: DEMO_ACTOR, role: 'admin', password: '' });
+      this.db.readOnly.set(false);
+      this.db.actor = DEMO_ACTOR;
+      void this.db.start('demo');
+      this.initializing.set(false);
+      return;
+    }
     onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         this.user.set(null);
@@ -54,6 +64,7 @@ export class Auth {
   }
 
   async login(username: string, password: string): Promise<string> {
+    if (isDemoSession()) return '';
     const raw = (username || '').trim().toLowerCase();
     if (!raw || !password) return 'اكتب اسم المستخدم وكلمة المرور';
     const u = raw.includes('@') ? raw : `${raw}@${EMAIL_DOMAIN}`;
@@ -72,6 +83,13 @@ export class Auth {
   }
 
   async logout() {
+    // الخروج من الديمو بيمسح جلسة الديمو ويرجّع لصفحة البيع.
+    if (isDemoSession()) {
+      clearDemoSession();
+      window.location.hash = '#/welcome';
+      window.location.reload();
+      return;
+    }
     await signOut(auth);
   }
 
@@ -80,6 +98,7 @@ export class Auth {
    * instance signs the new user up, so the admin's own session is untouched.
    */
   async createMember(email: string, password: string, name: string, role: Role): Promise<{ uid: string } | { error: string }> {
+    if (isDemoSession()) return { error: 'إضافة أعضاء مش متاحة في الديمو' };
     const clean = (email || '').trim().toLowerCase();
     if (!clean.includes('@')) return { error: 'اكتب إيميل صحيح' };
     if ((password || '').length < 8) return { error: 'كلمة المرور المؤقتة لازم 8 حروف على الأقل' };
@@ -102,6 +121,7 @@ export class Auth {
   }
 
   async changeMyPassword(current: string, next: string): Promise<string> {
+    if (isDemoSession()) return 'تغيير كلمة المرور مش متاح في الديمو';
     const u = auth.currentUser;
     if (!u || !u.email) return 'مش مسجل دخول';
     if ((next || '').length < 8) return 'كلمة المرور الجديدة لازم 8 حروف على الأقل';

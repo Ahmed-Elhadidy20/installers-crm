@@ -6,6 +6,7 @@ import {
   AppState, Client, Company, Invoice, Payment, Project, Quote, Role, Technician, Ticket, AppUser
 } from './models';
 import { seedState } from './seed';
+import { demoSeedState, isDemoSession, readDemoSnapshot, writeDemoSnapshot } from './demo';
 import { firestore, STORE_ID, DEMO_UID } from './firebase';
 
 export interface SaveFailure { label: string; code: string; at: string; }
@@ -43,6 +44,10 @@ export class Db {
   readonly ready = signal(false);
   readonly loadError = signal('');
   readonly storeId = STORE_ID;
+  /** وضع الديمو: النظام كامل بصلاحية مدير، والبيانات في الذاكرة/الجلسة بس — مفيش أي كتابة على السيرفر. */
+  readonly demo = isDemoSession();
+  /** نسخ الديمو في الذاكرة، عشان «استرجاع» يشتغل في نفس الجلسة. */
+  private demoBackups = new Map<string, string>();
   /** Documents written here that Firestore has not confirmed yet. */
   readonly unsynced = signal(0);
   /** What to tell the user when a save did not go through. Empty when all is well. */
@@ -78,6 +83,8 @@ export class Db {
    * growing delay until it lands.
    */
   private async write(label: string, run: () => Promise<void>) {
+    // في الديمو مفيش أي كتابة على السيرفر: الحالة في الذاكرة والجلسة بس.
+    if (this.demo) return;
     try {
       await run();
       if (!this.retryQueue.length) this.saveError.set('');
@@ -159,6 +166,14 @@ export class Db {
   async start(uid: string) {
     this.uid = uid;
     if (this.started) return;
+    if (this.demo) {
+      const snap = readDemoSnapshot();
+      this.state.set(snap?.state ?? demoSeedState());
+      this.audit.set((snap?.audit as AuditEntry[]) || []);
+      this.ready.set(true);
+      this.started = true;
+      return;
+    }
     this.started = true;
     this.loadError.set('');
 
@@ -208,11 +223,20 @@ export class Db {
 
   /** Demo data only ever arrives because someone asked for it in the settings page. */
   async seedDemo() {
+    if (this.demo) { this.state.set(demoSeedState()); this.saveDemo(); return; }
     await this.seedToFirestore();
   }
 
   private async seedToFirestore() {
     const seed = seedState();
+    // مستند الشركة لو مش موجود، يبقى دي نسخة عميل جديدة: بنحط علامة تجربة، والعدّاد
+    // بيبدأ من أول دخول للعميل (Trial.autoStart). الشركة الموجودة أصلاً مش بتتلمس.
+    let freshStore = false;
+    try {
+      freshStore = !(await getDoc(doc(firestore, `stores/${this.storeId}`))).exists();
+    } catch {
+      freshStore = false;
+    }
     const batch = writeBatch(firestore);
     COLS.forEach(c => {
       (seed as any)[c].forEach((item: any) => batch.set(doc(firestore, `${this.path(c)}/${item.id}`), item));
@@ -221,6 +245,7 @@ export class Db {
       name: seed.company.name,
       members: { [this.uid]: 'admin', [DEMO_UID]: 'viewer' },
       createdAt: new Date().toISOString(),
+      ...(freshStore ? { trialPending: true } : {}),
     }, { merge: true });
     batch.set(this.meta('company'), seed.company);
     batch.set(this.meta('staff'), {
@@ -252,6 +277,8 @@ export class Db {
   private async nextNumber(prefix: 'Q' | 'P' | 'INV' | 'PAY'): Promise<string> {
     const year = new Date().getFullYear();
     const key = `${prefix}-${year}`;
+    // الديمو على جهاز واحد بس: الأرقام بتتاخد من اللي ظاهر قدامه.
+    if (this.demo) return `${prefix}-${year}-${String(this.localMax(key) + 1).padStart(3, '0')}`;
     const n = await this.takeFromBlock(key);
     if (n) return `${prefix}-${year}-${String(n).padStart(3, '0')}`;
     // No reserved block and no network. Guessing from what this device can see could
@@ -297,6 +324,7 @@ export class Db {
 
   /** Reserves 50 numbers at once, so one device never hands out another device's number. */
   private async reserveBlock(key: string): Promise<{ start: number; end: number } | null> {
+    if (this.demo) return null;
     try {
       const ref = this.meta('counters');
       return await runTransaction(firestore, async tx => {
@@ -356,12 +384,20 @@ export class Db {
       const exists = arr.some(x => x.id === item.id);
       return { ...s, [col]: exists ? arr.map(x => (x.id === item.id ? item : x)) : [item, ...arr] } as AppState;
     });
+    this.saveDemo();
   }
   private remove(col: Col, id: string) {
     const before = ((this.state() as any)[col] as any[]).find(x => x.id === id);
     this.logAudit(col, id, 'delete', before, null);
     void this.write('مسح ' + this.labelFor(col), () => deleteDoc(doc(firestore, `${this.path(col)}/${id}`)));
     this.state.update(s => ({ ...s, [col]: ((s as any)[col] as any[]).filter(x => x.id !== id) }) as AppState);
+    this.saveDemo();
+  }
+
+  /** في الديمو: بنحفظ الحالة في جلسة التاب بس، عشان التحديث ما يضيّعش شغل الزائر. */
+  private saveDemo() {
+    if (!this.demo) return;
+    writeDemoSnapshot({ state: this.state(), audit: this.audit() });
   }
 
   // ---------- clients ----------
@@ -484,6 +520,7 @@ export class Db {
    * "it doesn't work" — no paid monitoring service, no extra account.
    */
   async logError(message: string, stack: string, who = '') {
+    if (this.demo) return;
     try {
       const payload = {
         at: new Date().toISOString(),
@@ -499,6 +536,7 @@ export class Db {
   }
 
   async loadErrors() {
+    if (this.demo) { this.errors.set([]); return; }
     try {
       const snap = await getDocs(collection(firestore, `errorlog/${this.storeId}`));
       const list = snap.docs
@@ -515,6 +553,7 @@ export class Db {
   private backupsCol() { return collection(firestore, `stores/${this.storeId}/backups`); }
 
   async loadBackups() {
+    if (this.demo) return;
     try {
       const snap = await getDocs(this.backupsCol());
       const list = snap.docs
@@ -533,6 +572,18 @@ export class Db {
    */
   async makeBackup(reason = 'يدوي'): Promise<BackupMeta | null> {
     const payload = JSON.stringify({ ...this.state(), savedAt: new Date().toISOString(), reason });
+    if (this.demo) {
+      const bytes = new Blob([payload]).size;
+      const counts = this.counts();
+      const total = Object.values(counts).reduce((a, b) => a + b, 0);
+      const at = new Date().toISOString();
+      const id = at.replace(/[:.]/g, '-');
+      const meta: BackupMeta = { id, at, bytes, counts, total };
+      this.demoBackups.set(id, payload);
+      this.backups.update(list => [meta, ...list].slice(0, 14));
+      this.backupMsg.set('نسخة ديمو (' + total + ' مستند) — بتتشال مع قفل الصفحة');
+      return meta;
+    }
     const bytes = new Blob([payload]).size;
     if (bytes > 800_000) {
       this.backupMsg.set('البيانات كبيرة على نسخة داخلية (' + Math.round(bytes / 1024) + 'KB) — نزّل نسخة JSON بدل كده.');
@@ -554,6 +605,7 @@ export class Db {
 
   /** Runs at most once a day, when an admin opens the app. */
   async autoBackup() {
+    if (this.demo) return;
     const last = this.backups()[0];
     if (last) {
       const ageHours = (Date.now() - new Date(last.at).getTime()) / 36e5;
@@ -564,6 +616,23 @@ export class Db {
   }
 
   async restoreBackup(id: string): Promise<string> {
+    if (this.demo) {
+      const raw = this.demoBackups.get(id);
+      if (!raw) return 'النسخة مش موجودة';
+      try {
+        const parsed = JSON.parse(raw) as AppState;
+        if (!parsed.clients) return 'النسخة تالفة';
+        const next = emptyState();
+        COLS.forEach(c => { (next as any)[c] = (parsed as any)[c] || []; });
+        if (parsed.company) next.company = parsed.company;
+        if (parsed.users) next.users = parsed.users;
+        this.state.set(next);
+        this.saveDemo();
+        return '';
+      } catch {
+        return 'الاسترجاع فشل';
+      }
+    }
     try {
       const snap = await getDoc(doc(this.backupsCol(), id));
       if (!snap.exists()) return 'النسخة مش موجودة';
@@ -613,7 +682,7 @@ export class Db {
       col, docId, action, changed,
       before: this.trimForLog(before), after: this.trimForLog(after),
     };
-    void setDoc(doc(collection(firestore, `stores/${this.storeId}/audit`)), {
+    if (!this.demo) void setDoc(doc(collection(firestore, `stores/${this.storeId}/audit`)), {
       at: entry.at, who: entry.who, col: entry.col, docId: entry.docId,
       action: entry.action, changed: entry.changed, before: entry.before, after: entry.after,
     }).catch(() => undefined);
@@ -631,6 +700,7 @@ export class Db {
   }
 
   async loadAudit() {
+    if (this.demo) return;
     try {
       const snap = await getDocs(collection(firestore, `stores/${this.storeId}/audit`));
       const list = snap.docs
@@ -649,6 +719,7 @@ export class Db {
    * change here is a real permission change, not just a label in the app.
    */
   async setMember(uid: string, role: Role | null) {
+    if (this.demo) return;
     const ref = doc(firestore, `stores/${this.storeId}`);
     const snap = await getDoc(ref);
     const members = { ...((snap.data()?.['members'] || {}) as Record<string, string>) };
@@ -660,6 +731,7 @@ export class Db {
   saveCompany(c: Company) {
     void this.write('بيانات الشركة', () => setDoc(this.meta('company'), c));
     this.state.update(s => ({ ...s, company: c }));
+    this.saveDemo();
   }
   saveTechnician(t: Partial<Technician> & { id?: string }) {
     const current = t.id ? this.state().technicians.find(x => x.id === t.id) : undefined;
@@ -678,14 +750,17 @@ export class Db {
     const list = [...this.state().users.filter(x => x.id !== saved.id), saved];
     void this.write('عضو الفريق', () => setDoc(this.meta('staff'), { list }));
     this.state.update(s => ({ ...s, users: list }));
+    this.saveDemo();
   }
   deleteUser(id: string) {
     const list = this.state().users.filter(u => u.id !== id);
     void this.write('عضو الفريق', () => setDoc(this.meta('staff'), { list }));
     this.state.update(s => ({ ...s, users: list }));
+    this.saveDemo();
   }
 
   async resetDemo() {
+    if (this.demo) { this.state.set(demoSeedState()); this.saveDemo(); return; }
     const seed = seedState();
     const batch = writeBatch(firestore);
     COLS.forEach(c => { (seed as any)[c].forEach((item: any) => batch.set(doc(firestore, `${this.path(c)}/${item.id}`), item)); });
@@ -711,6 +786,12 @@ export class Db {
     const counts = this.counts();
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     const entry: WipeEntry = { at: new Date().toISOString(), by, counts, total };
+    if (this.demo) {
+      this.state.update(s => ({ ...s, clients: [], quotes: [], projects: [], invoices: [], payments: [], tickets: [] }));
+      this.wipeLog.update(list => [...list.slice(-9), entry]);
+      this.saveDemo();
+      return entry;
+    }
 
     const refs: any[] = [];
     Db.WORK_COLS.forEach(c => ((this.state() as any)[c] as any[]).forEach(item => refs.push(doc(firestore, `${this.path(c)}/${item.id}`))));
