@@ -9,7 +9,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { AppUser, Role } from './models';
 import { Db } from './db';
 import { auth, EMAIL_DOMAIN, firebaseConfig, firestore, STORE_ID } from './firebase';
-import { clearDemoSession, DEMO_ACTOR, isDemoSession } from './demo';
+import { clearDemoSession, DEMO_ACTOR, isDemoSession, setDemoSession } from './demo';
 
 @Injectable({ providedIn: 'root' })
 export class Auth {
@@ -26,14 +26,12 @@ export class Auth {
   constructor() {
     // وضع الديمو: جلسة محلية بصلاحية مدير، من غير أي حساب Firebase ومن غير أي قراءة من السيرفر.
     if (isDemoSession()) {
-      this.user.set({ id: 'demo', username: 'demo', name: DEMO_ACTOR, role: 'admin', password: '' });
-      this.db.readOnly.set(false);
-      this.db.actor = DEMO_ACTOR;
-      void this.db.start('demo');
-      this.initializing.set(false);
+      this.enterDemo();
       return;
     }
     onAuthStateChanged(auth, async (fbUser) => {
+      // جلسة الديمو مش بتتأثر بحالة Firebase: أي رد منها (حتى null) بيتجاهل.
+      if (isDemoSession()) return;
       if (!fbUser) {
         this.user.set(null);
         this.db.readOnly.set(true);
@@ -51,6 +49,17 @@ export class Auth {
       // never the end of the story.
       if (role === 'admin') void this.db.autoBackup();
     });
+  }
+
+  /** بيدخل وضع الديمو فورًا من غير أي حساب Firebase (بيتنادى من راوت /demo أو من بداية التشغيل). */
+  enterDemo() {
+    if (!isDemoSession()) setDemoSession(true);
+    this.user.set({ id: 'demo', username: 'demo', name: DEMO_ACTOR, role: 'admin', password: '' });
+    this.db.demo = true;
+    this.db.readOnly.set(false);
+    this.db.actor = DEMO_ACTOR;
+    void this.db.start('demo');
+    this.initializing.set(false);
   }
 
   private async roleOf(uid: string): Promise<Role> {

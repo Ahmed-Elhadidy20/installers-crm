@@ -4,7 +4,7 @@ import { filter } from 'rxjs';
 import { Auth } from './core/auth';
 import { Db } from './core/db';
 import { Trial } from './core/trial';
-import { clearDemoSession } from './core/demo';
+import { clearDemoSession, isDemoSession } from './core/demo';
 import { Icon } from './ui/icon';
 import { TrialGate } from './pages/trial-gate';
 
@@ -137,6 +137,11 @@ export class App {
   };
 
   constructor() {
+    // لو الجلسة جلسة ديمو والنظام لسه مش داخل (لينك ?demo=1)، بندخل الديمو على طول
+    if (!this.auth.isLoggedIn() && isDemoSession()) {
+      this.auth.enterDemo();
+      setTimeout(() => void this.router.navigate(['/dashboard']), 0);
+    }
     this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe((e: any) => {
       const seg = (e.urlAfterRedirects || '').split('?')[0].split('/').filter(Boolean)[0] || 'dashboard';
       this.title.set(this.titles[seg] || 'لوحة التحكم');

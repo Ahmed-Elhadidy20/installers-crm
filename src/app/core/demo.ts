@@ -58,12 +58,10 @@ export function enterDemoIfRequested(): void {
   const wantsDemo = url.searchParams.get('demo') === '1' || /^#?\/?demo(\/|\?|$)/.test(hash);
   if (!wantsDemo) return;
   setDemoSession(true);
-  // بنشيل الديمو من اللينك ونروح على اللوحة، عشان الريلود ميعملش حاجة غريبة
+  // اللينك نفسه بيتساب زي ما هو: راوت /demo هو اللي بينقل للوحة بعد ما يفتح الجلسة
   if (url.searchParams.has('demo')) {
     url.searchParams.delete('demo');
-    window.history.replaceState(null, '', url.pathname + (url.search ? url.search : '') + '#/dashboard');
-  } else {
-    window.history.replaceState(null, '', url.pathname + url.search + '#/dashboard');
+    window.history.replaceState(null, '', url.pathname + (url.search ? url.search : '') + url.hash);
   }
 }
 
@@ -108,13 +106,15 @@ export function clearDemoSession(): void {
 // ---------- بيانات الديمو ----------
 
 const DATE_KEYS = ['date', 'createdAt', 'validUntil', 'installDate'];
+/** التواريخ اللي بتحصل فعلًا (مش تواريخ مستقبلية زي صلاحية العرض) — بنزحزح على أساسها */
+const PAST_KEYS = ['date', 'createdAt'];
 
-/** أحدث تاريخ في البيانات — بنعرف بيه الديمو متأخر كام يوم عن النهاردة */
+/** أحدث تاريخ حصل في البيانات — بنعرف بيه الديمو متأخر كام يوم عن النهاردة */
 function newestDate(s: AppState): string {
   let max = '';
   const scan = (obj: any) => {
     if (!obj || typeof obj !== 'object') return;
-    DATE_KEYS.forEach(k => {
+    PAST_KEYS.forEach(k => {
       const v = obj[k];
       if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && v > max) max = v;
     });
@@ -128,10 +128,15 @@ function newestDate(s: AppState): string {
 /** بنزحزح تواريخ البيانات كلها مع بعض، فالديمو بيفضل شكله «شغال دلوقتي» مهما كان اليوم */
 function shiftDates(s: AppState, days: number): AppState {
   if (!days) return s;
+  const now = today();
   const move = (obj: any) => {
     DATE_KEYS.forEach(k => {
       const v = obj[k];
-      if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) obj[k] = addDays(v, days);
+      if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+        const moved = addDays(v, days);
+        // مفيش دفعة أو تركيب بتاريخ في المستقبل في الديمو
+        obj[k] = moved > now ? now : moved;
+      }
     });
   };
   (['clients', 'quotes', 'projects', 'invoices', 'payments', 'tickets'] as const).forEach(c => {

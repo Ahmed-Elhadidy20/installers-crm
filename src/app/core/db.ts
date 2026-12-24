@@ -45,7 +45,7 @@ export class Db {
   readonly loadError = signal('');
   readonly storeId = STORE_ID;
   /** وضع الديمو: النظام كامل بصلاحية مدير، والبيانات في الذاكرة/الجلسة بس — مفيش أي كتابة على السيرفر. */
-  readonly demo = isDemoSession();
+  demo = isDemoSession();
   /** نسخ الديمو في الذاكرة، عشان «استرجاع» يشتغل في نفس الجلسة. */
   private demoBackups = new Map<string, string>();
   /** Documents written here that Firestore has not confirmed yet. */
@@ -166,6 +166,8 @@ export class Db {
   async start(uid: string) {
     this.uid = uid;
     if (this.started) return;
+    // الجلسة ممكن تكون اتفتحت بعد ما الخدمة اتعملت (لينك /demo)، فبنقراها تاني هنا.
+    this.demo = this.demo || isDemoSession();
     if (this.demo) {
       const snap = readDemoSnapshot();
       this.state.set(snap?.state ?? demoSeedState());
